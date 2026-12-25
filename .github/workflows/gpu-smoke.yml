@@ -1,0 +1,30 @@
+# Starts Isaac Sim and runs one seeded episode of the scripted expert.
+# Needs a self-hosted Linux runner with an NVIDIA GPU, registered with the label "gpu". Run it by hand from the Actions tab.
+name: GPU smoke test (Isaac Sim)
+
+on:
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: Layout seed
+        default: "9002"
+
+permissions:
+  contents: read
+
+jobs:
+  isaac-one-episode:
+    runs-on: [self-hosted, linux, gpu]
+    timeout-minutes: 90
+    env:
+      OMNI_KIT_ACCEPT_EULA: "YES"   # whoever registers this runner accepts NVIDIA's Isaac Sim licence for it
+    steps:
+      - uses: actions/checkout@v4
+      - run: nvidia-smi
+      - run: isaac/setup.sh
+      - run: isaac/run.sh sort ${{ inputs.seed }} ${{ inputs.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isaac-smoke-${{ inputs.seed }}
+          path: isaac/sim/expert_*.json

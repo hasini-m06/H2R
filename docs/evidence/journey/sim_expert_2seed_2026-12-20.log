@@ -1,0 +1,286 @@
+AppLauncher is deprecated; use isaaclab.app.launch_simulation.
+WARNING: All log messages before absl::InitializeLog() is called are written to STDERR
+E0000 00:00:1797742378.329061   64985 descriptor_database.cc:633] File already exists in database: grpc/health/v1/health.proto
+W0000 00:00:1797742378.329480   64985 message.cc:301] Protobuf GeneratedMessageFactory: File is already registered: grpc/health/v1/health.proto
+Warning: Possible version incompatibility. Attempting to load carb::ujitso::IFactory with version v0.3 against v0.2.
+[ISAACLAB] KitLauncher initialization complete
+Loading user config located at: '/home/sakomoto/miniconda3/envs/isaac62/lib/python3.12/site-packages/isaacsim/kit/data/Kit/IsaacLab/3.0/user.config.json'
+2026-12-20T04:52:58Z [Info] [carb] Logging to file: /home/sakomoto/miniconda3/envs/isaac62/lib/python3.12/site-packages/isaacsim/kit/logs/Kit/IsaacLab/3.0/kit_20261220_102258.log
+2026-12-20T04:52:58Z [4ms] [Warning] [omni.ext.plugin] [ext: isaaclab_physx] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_physx' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_physx/config'
+2026-12-20T04:52:58Z [4ms] [Warning] [omni.ext.plugin] [ext: isaaclab_tasks_experimental] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_tasks_experimental' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_tasks_experimental/config'
+2026-12-20T04:52:58Z [4ms] [Warning] [omni.ext.plugin] [ext: isaaclab_tasks] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_tasks' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_tasks/config'
+2026-12-20T04:52:58Z [5ms] [Warning] [omni.ext.plugin] [ext: isaaclab] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab/config'
+2026-12-20T04:52:58Z [5ms] [Warning] [omni.ext.plugin] [ext: isaaclab_mimic] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_mimic' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_mimic/config'
+2026-12-20T04:52:58Z [5ms] [Warning] [omni.ext.plugin] [ext: isaaclab_newton] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_newton' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_newton/config'
+2026-12-20T04:52:58Z [11ms] [Warning] [omni.ext.plugin] [ext: isaaclab_ppisp] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_ppisp' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_ppisp/config'
+2026-12-20T04:52:58Z [12ms] [Warning] [omni.ext.plugin] [ext: isaaclab_experimental] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_experimental' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_experimental/config'
+2026-12-20T04:52:58Z [12ms] [Warning] [omni.ext.plugin] [ext: isaaclab_ov] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_ov' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_ov/config'
+2026-12-20T04:52:58Z [12ms] [Warning] [omni.ext.plugin] [ext: isaaclab_teleop] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_teleop' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_teleop/config'
+2026-12-20T04:52:58Z [13ms] [Warning] [omni.ext.plugin] [ext: isaaclab_visualizers] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_visualizers' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_visualizers/config'
+2026-12-20T04:52:58Z [15ms] [Warning] [omni.ext.plugin] [ext: isaaclab_contrib] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_contrib' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_contrib/config'
+2026-12-20T04:52:58Z [16ms] [Warning] [omni.ext.plugin] [ext: isaaclab_assets] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_assets' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_assets/config'
+2026-12-20T04:52:58Z [17ms] [Warning] [omni.ext.plugin] [ext: isaaclab_rl] Extensions config 'extension.toml' doesn't exist '/home/sakomoto/robotics/IsaacLab/source/isaaclab_rl' or '/home/sakomoto/robotics/IsaacLab/source/isaaclab_rl/config'
+2026-12-20T04:52:59Z [937ms] [Warning] [omni.rtx] Skipping unsupported non-NVIDIA GPU: AMD Ryzen 7 7700X 8-Core Processor (RADV RAPHAEL_MENDOCINO)
+2026-12-20T04:52:59Z [937ms] [Warning] [omni.rtx] Skipping unsupported non-NVIDIA GPU: AMD Ryzen 7 7700X 8-Core Processor (RADV RAPHAEL_MENDOCINO)
+
+|---------------------------------------------------------------------------------------------|
+| Driver Version: 620.73.04     | Graphics API: Vulkan
+|=============================================================================================|
+| GPU | Name                             | Active | LDA | GPU Memory | Vendor-ID | LUID       |
+|     |                                  |        |     |            | Device-ID | UUID       |
+|     |                                  |        |     |            | Bus-ID    |            |
+|---------------------------------------------------------------------------------------------|
+| 0   | NVIDIA GeForce RTX 5060 Ti       | Yes: 0 |     | 16311   MB | 10de      | 0          |
+|     |                                  |        |     |            | 2d04      | 364ac4bb.. |
+|     |                                  |        |     |            | 1         |            |
+|---------------------------------------------------------------------------------------------|
+| 1   | AMD Ryzen 7 7700X 8-Core Proce.. |        |     | 10659   MB | 1002      | 0          |
+|     |                                  |        |     |            | 164e      | 00000000.. |
+|     |                                  |        |     |            | 13        |            |
+|=============================================================================================|
+| OS: 24.04.5 LTS (Noble Numbat) ubuntu, Version: 24.04.5, Kernel: 7.0.0-44-generic
+| XServer Vendor: The X.Org Foundation, XServer Version: 12101011 (1.21.1.11)
+| Processor: AMD Ryzen 7 7700X 8-Core Processor
+| Cores: 8 | Logical Cores: 16
+|---------------------------------------------------------------------------------------------|
+| Total Memory (MB): 30954 | Free Memory: 23360
+| Total Page/Swap (MB): 8191 | Free Page/Swap: 6595
+|---------------------------------------------------------------------------------------------|
+2026-12-20T04:52:59Z [1,161ms] [Warning] [omni.rtx] CPU performance profile is set to powersave. This profile sets the CPU to the lowest frequency reducing performance.
+2026-12-20T04:52:59Z [1,163ms] [Warning] [omni.rtx] PCIe link width current (8) and maximum (16) for device 0 don't match.
+2026-12-20T04:52:59Z [1,163ms] [Warning] [omni.rtx] IOMMU is enabled.
+2026-12-20T04:53:01Z [3,140ms] [Warning] [omni.log] Source: omni.hydra was already registered.
+2026-12-20T04:53:02Z [3,968ms] [Warning] [pxr.Semantics] pxr.Semantics is deprecated - please use Semantics instead
+2026-12-20T04:53:02Z [4,330ms] [Warning] [omni.replicator.core.scripts.extension] No material configuration file, adding configuration to material settings directly.
+[INFO]: Base environment:
+	Environment device    : cuda:0
+	Environment seed      : None
+	Physics step-size     : 0.008333333333333333
+	Rendering step-size   : 0.05
+	Environment step-size : 0.05
+[INFO]: Registered backend 'physx' for factory Articulation.
+2026-12-20T04:53:04Z [6,289ms] [Warning] [rtx.hydra] RenderDelegate : Warning /rtx/hydra/readTransformsFromFabricInRenderDelegate and geometry streaming are enabled together but this can cause issues with dynamic objects not streaming correctly due to problems in the transform update.
+2026-12-20T04:53:05Z [7,421ms] [Warning] [isaaclab.envs.manager_based_env] Seed not set for the environment. The environment creation may not be deterministic.
+2026-12-20T04:53:22Z [24,465ms] [Warning] [carb.omniclient.plugin]  Main: omni.client.python: Detected a blocking function. This will cause hitches or hangs in the UI. Please switch to the async version:
+  File "/home/sakomoto/Projects/code-red-vortex/isaac/sim/record_front.py", line 98, in <module>
+  File "/home/sakomoto/Projects/code-red-vortex/isaac/sim/common.py", line 96, in make_env
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/envs/manager_based_rl_env.py", line 79, in __init__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/envs/manager_based_env.py", line 125, in __init__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/envs/manager_based_env.py", line 175, in _init_sim
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/scene/interactive_scene.py", line 163, in __init__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/scene/interactive_scene.py", line 784, in _add_entities_from_cfg
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/configclass.py", line 139, in instantiate
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/string.py", line 221, in __call__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/assets/articulation/articulation.py", line 29, in __new__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/backend_utils.py", line 149, in __new__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab_physx/isaaclab_physx/assets/articulation/articulation.py", line 124, in __init__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/assets/articulation/base_articulation.py", line 135, in __init__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/assets/asset_base.py", line 88, in __init__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/assets/asset.py", line 47, in __init__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/string.py", line 221, in __call__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/sim/utils/prims.py", line 721, in wrapper
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/sim/spawners/from_files/from_files.py", line 92, in spawn_from_usd
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/sim/spawners/from_files/from_files.py", line 692, in spawn_from_usd_file
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/sim/utils/prims.py", line 150, in create_prim
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/sim/utils/prims.py", line 921, in add_usd_reference
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/assets.py", line 716, in retrieve_file_path
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/assets.py", line 702, in localize
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/assets.py", line 696, in rewrite
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/assets.py", line 702, in localize
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/assets.py", line 696, in rewrite
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/assets.py", line 660, in localize
+  File "/home/sakomoto/miniconda3/envs/isaac62/lib/python3.12/contextlib.py", line 137, in __enter__
+  File "/home/sakomoto/robotics/IsaacLab/source/isaaclab/isaaclab/utils/assets.py", line 736, in _download_file
+  File "/home/sakomoto/miniconda3/envs/isaac62/lib/python3.12/site-packages/isaacsim/kit/extscore/omni.client.lib/omni/client/impl/__init__.py", line 420, in copy
+
+[INFO]: Loading local copy of remote asset 'https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.2/Isaac/IsaacLab/Robots/Unitree/G1/configuration/g1_29dof_rev_1_0_with_inspire_hand_retarget_inspire_white_base.usd' from '/tmp/https/omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/6.2/Isaac/IsaacLab/Robots/Unitree/G1/configuration/g1_29dof_rev_1_0_with_inspire_hand_retarget_inspire_white_base.usd'.
+[INFO]: Registered backend 'physx' for factory RigidObject.
+[INFO]: Using renderer: IsaacRtxRenderer
+[INFO]: Using renderer: IsaacRtxRenderer
+[INFO]: Physics scene prim path: /physicsScene
+[INFO]: Time taken for scene creation Last: 154.041509 s, Mean: 154.041509 s, Std: 0.000000 s, N: 1
+[INFO]: Scene manager:  <class InteractiveScene>
+	Number of environments: 2
+	Environment spacing   : 2.5
+	Source prim name      : /World/envs/env_0
+	Global prim paths     : []
+	Replicate physics     : True
+[INFO]: Simulation parameters for joints in /World/envs/env_[^/]+/Robot:
++-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|                                                       Simulation Joint Information (Prim path: /World/envs/env_[^/]+/Robot)                                                       |
++-------+------------------------------+-----------+---------+----------+-----------------+------------------+------------------+-----------------+-----------------+---------------+
+| Index | Name                         | Stiffness | Damping | Armature | Static Friction | Dynamic Friction | Viscous Friction | Position Limits | Velocity Limits | Effort Limits |
++-------+------------------------------+-----------+---------+----------+-----------------+------------------+------------------+-----------------+-----------------+---------------+
+|   0   | left_hip_pitch_joint         |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-2.531, 2.880] |      32.000     |     88.000    |
+|   1   | right_hip_pitch_joint        |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-2.531, 2.880] |      32.000     |     88.000    |
+|   2   | waist_yaw_joint              |  5.0e+03  |  5.000  |  0.001   |      0.000      |      0.000       |      0.000       | [-2.618, 2.618] |      32.000     |     88.000    |
+|   3   | left_hip_roll_joint          |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-0.524, 2.967] |      20.000     |    139.000    |
+|   4   | right_hip_roll_joint         |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-2.967, 0.524] |      20.000     |    139.000    |
+|   5   | waist_roll_joint             |  5.0e+03  |  5.000  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.520, 0.520] |      37.000     |     50.000    |
+|   6   | left_hip_yaw_joint           |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-2.758, 2.758] |      32.000     |     88.000    |
+|   7   | right_hip_yaw_joint          |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-2.758, 2.758] |      32.000     |     88.000    |
+|   8   | waist_pitch_joint            |  5.0e+03  |  5.000  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.520, 0.520] |      37.000     |     50.000    |
+|   9   | left_knee_joint              |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-0.087, 2.880] |      20.000     |    139.000    |
+|   10  | right_knee_joint             |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-0.087, 2.880] |      20.000     |    139.000    |
+|   11  | left_shoulder_pitch_joint    |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-3.089, 2.670] |     100.000     |    300.000    |
+|   12  | right_shoulder_pitch_joint   |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-3.089, 2.670] |     100.000     |    300.000    |
+|   13  | left_ankle_pitch_joint       |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-0.873, 0.524] |      30.000     |     35.000    |
+|   14  | right_ankle_pitch_joint      |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-0.873, 0.524] |      30.000     |     35.000    |
+|   15  | left_shoulder_roll_joint     |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.588, 2.251] |     100.000     |    300.000    |
+|   16  | right_shoulder_roll_joint    |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-2.251, 1.588] |     100.000     |    300.000    |
+|   17  | left_ankle_roll_joint        |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-0.262, 0.262] |      30.000     |     35.000    |
+|   18  | right_ankle_roll_joint       |   0.000   |  0.000  |  0.030   |      0.000      |      0.000       |      0.000       | [-0.262, 0.262] |      30.000     |     35.000    |
+|   19  | left_shoulder_yaw_joint      |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-2.618, 2.618] |     100.000     |    300.000    |
+|   20  | right_shoulder_yaw_joint     |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-2.618, 2.618] |     100.000     |    300.000    |
+|   21  | left_elbow_joint             |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.047, 2.094] |     100.000     |    300.000    |
+|   22  | right_elbow_joint            |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.047, 2.094] |     100.000     |    300.000    |
+|   23  | left_wrist_roll_joint        |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.972, 1.972] |     100.000     |    300.000    |
+|   24  | right_wrist_roll_joint       |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.972, 1.972] |     100.000     |    300.000    |
+|   25  | left_wrist_pitch_joint       |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.614, 1.614] |     100.000     |    300.000    |
+|   26  | right_wrist_pitch_joint      |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.614, 1.614] |     100.000     |    300.000    |
+|   27  | left_wrist_yaw_joint         |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.614, 1.614] |     100.000     |    300.000    |
+|   28  | right_wrist_yaw_joint        |  3.0e+03  | 100.000 |  0.001   |      0.000      |      0.000       |      0.000       | [-1.614, 1.614] |     100.000     |    300.000    |
+|   29  | L_index_proximal_joint       |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   30  | L_middle_proximal_joint      |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   31  | L_pinky_proximal_joint       |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   32  | L_ring_proximal_joint        |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   33  | L_thumb_proximal_yaw_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.100, 1.300] |      10.000     |     30.000    |
+|   34  | R_index_proximal_joint       |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   35  | R_middle_proximal_joint      |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   36  | R_pinky_proximal_joint       |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   37  | R_ring_proximal_joint        |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 1.700] |      10.000     |     30.000    |
+|   38  | R_thumb_proximal_yaw_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.100, 1.300] |      10.000     |     30.000    |
+|   39  | L_index_intermediate_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   40  | L_middle_intermediate_joint  |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   41  | L_pinky_intermediate_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   42  | L_ring_intermediate_joint    |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   43  | L_thumb_proximal_pitch_joint |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 0.500] |      10.000     |     30.000    |
+|   44  | R_index_intermediate_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   45  | R_middle_intermediate_joint  |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   46  | R_pinky_intermediate_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   47  | R_ring_intermediate_joint    |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.340, 2.040] |      10.000     |     30.000    |
+|   48  | R_thumb_proximal_pitch_joint |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       |  [0.000, 0.500] |      10.000     |     30.000    |
+|   49  | L_thumb_intermediate_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.160, 0.960] |      10.000     |     30.000    |
+|   50  | R_thumb_intermediate_joint   |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.160, 0.960] |      10.000     |     30.000    |
+|   51  | L_thumb_distal_joint         |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.240, 1.440] |      10.000     |     30.000    |
+|   52  | R_thumb_distal_joint         |   10.000  |  0.200  |  0.001   |      0.000      |      0.000       |      0.000       | [-0.240, 1.440] |      10.000     |     30.000    |
++-------+------------------------------+-----------+---------+----------+-----------------+------------------+------------------+-----------------+-----------------+---------------+
+[INFO]: Registered backend 'physx' for factory FrameView.
+2026-12-20T04:55:39Z [161,461ms] [Warning] [isaaclab.utils.assets] Serving remote assets from the local cache under '/tmp'. Each copy is checked against the server before use; delete the directory to force a full re-download.
+2026-12-20T04:55:40Z [162,718ms] [Warning] [omni.fabric.plugin] Warning: attribute material:binding not found for path /__Prototype_6039153062282812167/pelvis
+
+2026-12-20T04:55:40Z [162,721ms] [Warning] [omni.usd] Encountered USD Warnings but USD Diagnostics are currently muted. To view USD Warnings, please set the '/persistent/app/usd/muteUsdDiagnostics' setting to false in Preferences page.
+2026-12-20T04:55:41Z [163,432ms] [Warning] [omni.replicator.core.scripts.annotators] omni.hydra.engine.stats is not installed, assuming single GPU
+2026-12-20T04:55:41Z [163,724ms] [Warning] [omni.rtx] DLSS increasing input dimensions: Render resolution of (340, 171) is below minimal input resolution of 300.
+2026-12-20T04:55:49Z [171,509ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_index_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,509ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_middle_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,509ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_pinky_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,510ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_ring_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,510ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_index_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,510ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_middle_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,510ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_pinky_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,510ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_ring_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_thumb_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_thumb_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_thumb_distal_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_thumb_distal_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_index_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_index_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_middle_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_middle_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_pinky_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_pinky_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_ring_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_ring_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_index_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_index_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,511ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_middle_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_middle_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,512ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_pinky_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_pinky_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,512ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_ring_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_ring_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,512ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_thumb_intermediate_joint' has no finite velocity limit; deriving 0.7999999679959503 from 'L_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,512ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_thumb_intermediate_joint' has no finite velocity limit; deriving 0.7999999679959503 from 'R_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,512ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_thumb_distal_joint' has no finite velocity limit; deriving 1.1999999817962461 from 'L_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:49Z [171,512ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_thumb_distal_joint' has no finite velocity limit; deriving 1.1999999817962461 from 'R_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,266ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_index_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,266ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_middle_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,266ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_pinky_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,267ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_ring_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,267ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_index_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,267ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_middle_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,267ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_pinky_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,267ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_ring_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_thumb_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_thumb_intermediate_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'L_thumb_distal_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Mimic joint 'R_thumb_distal_joint' has no finite effort limit and no active drive; exporting zero independent actuation effort. Mimic constraint forces are not limited by this value.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_index_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_index_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_middle_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_middle_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_pinky_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_pinky_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_ring_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'L_ring_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,268ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_index_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_index_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,269ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_middle_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_middle_proximal_joint' using the ideal URDF mimic relationship.
+[INFO]: Time taken for simulation start Last: 2.355042 s, Mean: 2.355042 s, Std: 0.000000 s, N: 1
+[INFO] Command Manager:  <CommandManager> contains 0 active terms.
++----------------------+
+| Active Command Terms |
++-------+------+-------+
+| Index | Name |  Type |
++-------+------+-------+
++-------+------+-------+
+
+[INFO] Event Manager:  <EventManager> contains 0 active terms.
+
+[INFO] Recorder Manager:  <RecorderManager> contains 0 active terms.
++-----------------------+
+| Active Recorder Terms |
++------------+----------+
+|   Index    | Name     |
++------------+----------+
++------------+----------+
+
+[INFO] Action Manager:  <ActionManager> contains 1 active terms.
++---------------------------------+
+| Active Action Terms (shape: 38) |
++-------+-------------+-----------+
+| Index | Name        | Dimension |
++-------+-------------+-----------+
+|   0   | pink_ik_cfg |        38 |
++-------+-------------+-----------+
+
+[INFO] Observation Manager: <ObservationManager> contains 1 groups.
++------------------------------------------------------------+
+| Active Observation Terms in Group: 'policy' (shape: (53,)) |
++---------------+--------------------------+-----------------+
+|     Index     | Name                     |      Shape      |
++---------------+--------------------------+-----------------+
+|       0       | joint_pos                |      (53,)      |
++---------------+--------------------------+-----------------+
+
+[INFO] Termination Manager:  <TerminationManager> contains 0 active terms.
++--------------------------+
+| Active Termination Terms |
++-------+------+-----------+
+| Index | Name |  Time Out |
++-------+------+-----------+
++-------+------+-----------+
+
+[INFO] Reward Manager:  <RewardManager> contains 0 active terms.
++-----------------------+
+|  Active Reward Terms  |
++-------+------+--------+
+| Index | Name | Weight |
++-------+------+--------+
++-------+------+--------+
+
+[INFO] Curriculum Manager:  <CurriculumManager> contains 0 active terms.
++-------------------------+
+| Active Curriculum Terms |
++-------------+-----------+
+|    Index    | Name      |
++-------------+-----------+
++-------------+-----------+
+
+[INFO]: Completed setting up the environment...
+EXPERT task=sort episodes=2 full_success=0 cubes=3/6 first_try=0
+2026-12-20T04:55:59Z [181,269ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_pinky_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_pinky_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,269ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_ring_intermediate_joint' has no finite velocity limit; deriving 0.4999999725468887 from 'R_ring_proximal_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,269ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_thumb_intermediate_joint' has no finite velocity limit; deriving 0.7999999679959503 from 'L_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,269ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_thumb_intermediate_joint' has no finite velocity limit; deriving 0.7999999679959503 from 'R_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,269ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'L_thumb_distal_joint' has no finite velocity limit; deriving 1.1999999817962461 from 'L_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:55:59Z [181,269ms] [Warning] [isaacsim.asset.exporter.urdf.converter.joint_reader] Passive mimic joint 'R_thumb_distal_joint' has no finite velocity limit; deriving 1.1999999817962461 from 'R_thumb_proximal_pitch_joint' using the ideal URDF mimic relationship.
+2026-12-20T04:56:03Z [184,922ms] [Warning] [omni.kit.material.library.material_extensions] Could not initialize context menu integration: No module named 'omni.kit.context_menu'

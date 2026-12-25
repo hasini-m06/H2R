@@ -1,0 +1,14 @@
+{
+  "name": "code-red-vortex (Studio + tools)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/python:1": { "version": "3.12" }
+  },
+  "containerEnv": { "ELECTRON_SKIP_BINARY_DOWNLOAD": "1" },
+  "postCreateCommand": "sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && cd studio && npm ci && pip install -r tools/groot_export/requirements.txt pre-commit ruff && cd .. && pre-commit install",
+  "customizations": {
+    "vscode": {
+      "extensions": ["dbaeumer.vscode-eslint", "charliermarsh.ruff", "ms-python.python", "EditorConfig.EditorConfig"]
+    }
+  }
+}

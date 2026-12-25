@@ -1,0 +1,94 @@
+[
+ {
+  "seed": 9000,
+  "task": "sort",
+  "cubes_correct": 1,
+  "cubes_present": 3,
+  "success": false,
+  "per_cube": {
+   "red": true,
+   "blue": false,
+   "yellow": false
+  },
+  "attempts": 6,
+  "events": [],
+  "steps": 1602,
+  "start": [
+   [
+    -0.094,
+    0.202
+   ],
+   [
+    0.178,
+    0.233
+   ],
+   [
+    0.063,
+    0.192
+   ]
+  ],
+  "final": {
+   "cube_red": [
+    -0.166,
+    0.374,
+    1.013
+   ],
+   "cube_blue": [
+    0.099,
+    0.146,
+    1.005
+   ],
+   "cube_yellow": [
+    0.042,
+    0.112,
+    1.005
+   ]
+  }
+ },
+ {
+  "seed": 9001,
+  "task": "sort",
+  "cubes_correct": 2,
+  "cubes_present": 3,
+  "success": false,
+  "per_cube": {
+   "red": true,
+   "blue": true,
+   "yellow": false
+  },
+  "attempts": 6,
+  "events": [],
+  "steps": 1830,
+  "start": [
+   [
+    -0.011,
+    0.218
+   ],
+   [
+    0.153,
+    0.217
+   ],
+   [
+    -0.108,
+    0.235
+   ]
+  ],
+  "final": {
+   "cube_red": [
+    -0.002,
+    0.373,
+    1.013
+   ],
+   "cube_blue": [
+    0.159,
+    0.363,
+    1.013
+   ],
+   "cube_yellow": [
+    -0.14,
+    0.237,
+    1.005
+   ]
+  }
+ }
+]

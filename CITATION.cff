@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "CODE RED VORTEX: human video to humanoid skill for Unitree G1 cube sorting in NVIDIA Isaac Sim"
+type: software
+authors:
+  - alias: tharunpista
+repository-code: "https://github.com/tharunpista/code-red-vortex"
+license: Apache-2.0
+version: 0.1.0
+date-released: 2026-12-14
+keywords: [humanoid, imitation learning, Isaac Sim, GR00T, Unitree G1, LeRobot]

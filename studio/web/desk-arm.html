@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CODE RED // Desk arm</title>
+<style>
+  :root { --bg: #0b0e10; --panel: #12171a; --line: #23302f; --ink: #e6ecea; --dim: #8fa19c; --cyan: #5ee6e6; --lime: #b8f56c; --warn: #f2cf5b; --bad: #ff6b5e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
+  main { max-width: 1560px; margin: 0 auto; padding: 24px 32px; }
+  .kicker { font: 12px ui-monospace, monospace; letter-spacing: .18em; color: var(--dim); text-transform: uppercase; }
+  h1 { margin: 4px 0 12px; font-size: 30px; }
+  .notice { border: 1px solid #5a4a1c; background: #1a170c; border-radius: 8px; padding: 10px 16px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { margin: 0 0 10px; font: 12px ui-monospace, monospace; letter-spacing: .16em; color: var(--dim); text-transform: uppercase; }
+  .stage { position: relative; background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 4 / 3; }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #video { transform: scaleX(-1); } /* the overlay is not flipped, or its names would read backwards */
+  #overlay { pointer-events: none; }
+  #prompt { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 14px; text-align: center; font-weight: 700; text-shadow: 0 0 8px #000, 0 0 3px #000; pointer-events: none; }
+  #prompt[hidden] { display: none; }
+  #p-title { font-size: 28px; line-height: 1.2; }
+  #p-count { font-size: 64px; line-height: 1; color: var(--lime); }
+  #p-seen { font-size: 18px; min-height: 27px; color: var(--warn); }
+  #track { font-size: 19px; font-weight: 700; color: var(--warn); }
+  #track.ok { color: var(--lime); }
+  #sim { position: relative; border-radius: 6px; overflow: hidden; }
+  .joint { position: absolute; left: 0; top: 0; pointer-events: none; font: 700 12px system-ui; white-space: nowrap; }
+  .joint i { position: absolute; left: -6px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: var(--c); border: 1px solid #000; }
+  .joint span { position: absolute; left: 14px; top: -10px; padding: 1px 5px; border-radius: 3px; background: #000c; color: var(--c); }
+  fieldset { border: 1px solid var(--line); border-radius: 6px; margin: 12px 0 0; padding: 8px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; }
+  fieldset:disabled { opacity: .5; }
+  legend, fieldset label { color: var(--dim); font-size: 13px; }
+  fieldset input { width: 100%; accent-color: var(--lime); }
+  #warning { border: 2px solid var(--bad); border-radius: 8px; padding: 12px 16px; margin-top: 12px; }
+  #warning h3 { margin: 0 0 6px; color: var(--bad); outline: none; }
+  #warning ul { margin: 0; padding-left: 20px; }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+  button { background: #1b2326; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font: inherit; cursor: pointer; }
+  button.primary { background: var(--lime); color: #10140a; border-color: var(--lime); font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .metric { background: #0e1214; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  .metric label { display: block; font: 11px ui-monospace, monospace; letter-spacing: .12em; color: var(--dim); text-transform: uppercase; }
+  .metric b { font-size: 19px; }
+  .metric small { display: block; min-height: 2.6em; color: var(--dim); font-size: 12px; line-height: 1.3; }
+  .mono { font: 13px ui-monospace, monospace; color: var(--dim); }
+  ol.steps { margin: 10px 0 0; padding-left: 20px; color: var(--dim); }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } .metrics { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">webcam → 4-servo desk arm · 3D model, or the real kit over USB</div>
+  <h1>Desk arm</h1>
+  <div class="notice"><b>SIMULATION ONLY · PHYSICAL USB OUTPUT DISABLED.</b> The model follows where your right hand is relative to your shoulder, and your pinch closes its simulated gripper. H2R does not grant this page access to a serial port or send servo commands. Joint limits, weights, grip and shoulder height remain estimates and are not physical calibration.</div>
+  <div class="grid">
+    <section class="card">
+      <h2>You · webcam (mirrored)</h2>
+      <div class="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas>
+        <div id="prompt" hidden><div id="p-title" aria-live="polite"></div><div id="p-count"></div><div id="p-seen"></div></div></div>
+      <div class="row"><span id="track" role="status">WEBCAM OFF</span></div>
+      <div class="row">
+        <button id="webcam" class="primary">Use webcam</button>
+        <button id="train" disabled>Train my range</button>
+        <button id="reset">Reset my range</button>
+      </div>
+      <div class="mono" id="range" style="margin-top:8px"></div>
+      <div class="mono" id="status" role="status" style="margin-top:4px">Loading the tracking models…</div>
+      <ol class="steps">
+        <li>Stand back until both shoulders, your right elbow and your right hand are in the picture. Keep the camera level.</li>
+        <li><b>Train my range</b> once: 8 poses, about a minute, so your own reach fills the arm's reach.</li>
+        <li>Move your right hand; pinch thumb and finger to close the gripper. If you are lost from view the arm holds still.</li>
+        <li>Sort the cubes into the bins of their colour. With <b>Grab assist</b> on, bring the claw near a cube: it lines up, comes down, grips and lifts by itself, and lets go over the right bin. With it off, you aim, lower your hand and pinch.</li>
+      </ol>
+    </section>
+    <section class="card">
+      <h2>Desk arm · seen from behind (matches your mirrored webcam) · drag to look around</h2>
+      <div id="sim"></div>
+      <div class="metrics">
+        <div class="metric"><label>base</label><b id="m-base">—</b><small id="l-base"></small></div>
+        <div class="metric"><label>shoulder</label><b id="m-shoulder">—</b><small id="l-shoulder"></small></div>
+        <div class="metric"><label>elbow</label><b id="m-elbow">—</b><small id="l-elbow"></small></div>
+        <div class="metric"><label>gripper</label><b id="m-gripper">—</b><small id="l-gripper"></small></div>
+      </div>
+      <div class="row">
+        <button id="layout">New layout</button>
+        <label title="Moves the simulated claw only. It is off while the real arm is connected."><input type="checkbox" id="assist" checked> Grab assist</label>
+        <span>Sorted <b id="m-sorted">0 / 3</b></span>
+        <span class="mono" id="desk-note" role="status"></span>
+      </div>
+      <fieldset id="sliders">
+        <legend>Move it by hand (webcam off)</legend>
+        <label>Left / right<input type="range" id="s-side" min="-1" max="1" step="0.01"></label>
+        <label>Height<input type="range" id="s-up" min="-1" max="1" step="0.01"></label>
+        <label>Reach<input type="range" id="s-reach" min="0" max="1" step="0.01"></label>
+        <label>Gripper<input type="range" id="s-grip" min="0" max="90" step="1"></label>
+      </fieldset>
+      <div class="row">
+        <button id="connect">Connect real arm (USB)</button>
+        <button id="disconnect" disabled>Disconnect</button>
+      </div>
+      <section id="warning" hidden aria-labelledby="w-title">
+        <h3 id="w-title" tabindex="-1">Before the real arm moves</h3>
+        <ul>
+          <li><b>Keep hands and faces clear.</b> The first move, to the home pose, is at full speed.</li>
+          <li><b>Calibrate first.</b> The joint limits in this app are placeholders; on an uncalibrated arm they can jam it or burn out a servo.</li>
+          <li>Be ready to cut the servo power. Disconnect only stops new commands; the arm keeps holding its pose.</li>
+        </ul>
+        <div class="row"><button id="w-go">Hands are clear, connect</button><button id="w-no">Not now</button></div>
+      </section>
+      <div class="mono" id="usb" role="status" style="margin-top:8px">Real arm: not connected.</div>
+    </section>
+  </div>
+</main>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+<script src="core/desk-arm.js"></script>
+<script src="core/desk-arm-linkage.js"></script>
+<script src="core/physics.js"></script>
+<script src="core/physics-grasp.js"></script>
+<script src="core/world.js"></script>
+<script src="core/desk-arm-physics.js"></script>
+<script type="module" src="ui/desk-arm.js"></script>
+</body>
+</html>

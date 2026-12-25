@@ -1,0 +1,16 @@
+{
+  "colours": ["red", "blue", "yellow"],
+  "hsv": {"red": [170, 4, 100, 80], "blue": [88, 104, 75, 90], "yellow": [19, 29, 140, 120]},
+  "cube_area_m2": [0.0006, 0.0040],
+  "target_area_m2": [0.0045, 0.0100],
+  "cube_height_m": 0.04,
+  "camera_height_m": null,
+  "max_calibration_error_m": 0.008,
+  "table_z_m": null,
+  "travel_above_table_m": 0.12,
+  "home_xyz_m": null,
+  "workspace_m": null,
+  "max_speed_mps": 0.25,
+  "gripper_wait_s": 0.4,
+  "placed_within_m": 0.04
+}

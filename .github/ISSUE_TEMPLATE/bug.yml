@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work as the README says
+labels: [bug]
+body:
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options: [Studio app, Human-video pipeline, Dataset export, Isaac Sim, GR00T tooling, Installer / setup]
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands, seed numbers, the clip used
+    validations: { required: true }
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+    validations: { required: true }
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, GPU and driver (nvidia-smi), Node and Python versions, output of `codered check`
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: text

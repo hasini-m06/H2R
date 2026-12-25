@@ -1,0 +1,24 @@
+/home/sakomoto/miniconda3/envs/gr00t/lib/python3.12/site-packages/albumentations/__init__.py:13: UserWarning: A new version of Albumentations is available: 2.0.8 (you have 1.4.18). Upgrade using: pip install -U albumentations. To disable automatic update checks, set the environment variable NO_ALBUMENTATIONS_UPDATE to 1.
+  check_for_updates()
+/home/sakomoto/robotics/Isaac-GR00T/gr00t/model/modules/dit.py:240: FutureWarning: Accessing config attribute `compute_dtype` directly via 'AlternateVLDiT' object attribute is deprecated. Please access 'compute_dtype' over 'AlternateVLDiT's config object instead, e.g. 'unet.config.compute_dtype'.
+  embedding_dim=self.inner_dim, compute_dtype=self.compute_dtype
+/home/sakomoto/robotics/Isaac-GR00T/gr00t/model/modules/dit.py:271: FutureWarning: Accessing config attribute `output_dim` directly via 'AlternateVLDiT' object attribute is deprecated. Please access 'output_dim' over 'AlternateVLDiT's config object instead, e.g. 'unet.config.output_dim'.
+  self.proj_out_2 = nn.Linear(self.inner_dim, self.output_dim)
+`use_fast` is set to `True` but the image processor class does not have a fast version.  Falling back to the slow version.
+Starting GR00T inference server...
+  Embodiment tag: EmbodimentTag.NEW_EMBODIMENT
+  Model path: /home/sakomoto/robotics/ft_trials/fit_bs4_ga8/checkpoint-40
+  Device: cuda:0
+  Host: 0.0.0.0
+  Port: 5555
+Tune backbone llm: False
+Tune backbone visual: False
+Warning: No backbone trainable parameters found.
+Total number of DiT parameters:  1091722240
+Using AlternateVLDiT for diffusion model
+Tune action head projector: True
+Tune action head diffusion model: False
+Tune action head vlln: True
+Loading checkpoint shards:   0%|          | 0/2 [00:00<?, ?it/s]Loading checkpoint shards:  50%|█████     | 1/2 [00:00<00:00,  8.40it/s]Loading checkpoint shards: 100%|██████████| 2/2 [00:00<00:00, 11.55it/s]
+client ping on port 5555: True
+LISTEN 0      100          0.0.0.0:5555       0.0.0.0:*    users:(("python",pid=80043,fd=56))          

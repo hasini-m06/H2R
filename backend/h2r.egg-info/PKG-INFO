@@ -1,0 +1,22 @@
+Metadata-Version: 2.4
+Name: h2r
+Version: 0.1.0
+Summary: Modular human-to-robot teleoperation and vision sorting
+Requires-Python: <3.13,>=3.11
+Requires-Dist: fastapi<1,>=0.115
+Requires-Dist: uvicorn[standard]<1,>=0.30
+Requires-Dist: pydantic<3,>=2.8
+Requires-Dist: numpy<3,>=1.26
+Requires-Dist: scipy<2,>=1.13
+Requires-Dist: opencv-contrib-python<5,>=4.10
+Requires-Dist: PyYAML<7,>=6
+Requires-Dist: websockets<16,>=14
+Provides-Extra: tracking
+Requires-Dist: mediapipe>=0.10.14; extra == "tracking"
+Provides-Extra: hardware
+Requires-Dist: adafruit-circuitpython-pca9685>=3.4; extra == "hardware"
+Requires-Dist: adafruit-circuitpython-motor>=3.4; extra == "hardware"
+Requires-Dist: board>=1.0; extra == "hardware"
+Provides-Extra: test
+Requires-Dist: pytest<9,>=8; extra == "test"
+Requires-Dist: httpx<1,>=0.27; extra == "test"

@@ -1,0 +1,20 @@
+name: Acrylic arm (uncommissioned; measure assembled kit before use)
+actuator_count: 5
+hardware_mode: simulated
+pwm_frequency_hz: 50
+calibration_complete: false
+servo_inventory:
+  MG996R: 2
+  MG958: 1
+  MG90S: 2
+# The following are logical placeholders only. Confirm physical joint roles and servo
+# placement from the assembled arm before assigning channels or motor models.
+joints:
+  - {name: joint_1, role: null, candidate_role: base, channel: null, model: null, direction: null, pulse_min_us: null, pulse_max_us: null, neutral_deg: null, min_deg: null, max_deg: null, max_velocity_deg_s: null, max_acceleration_deg_s2: null, offset_deg: null}
+  - {name: joint_2, role: null, candidate_role: shoulder, channel: null, model: null, direction: null, pulse_min_us: null, pulse_max_us: null, neutral_deg: null, min_deg: null, max_deg: null, max_velocity_deg_s: null, max_acceleration_deg_s2: null, offset_deg: null}
+  - {name: joint_3, role: null, candidate_role: elbow, channel: null, model: null, direction: null, pulse_min_us: null, pulse_max_us: null, neutral_deg: null, min_deg: null, max_deg: null, max_velocity_deg_s: null, max_acceleration_deg_s2: null, offset_deg: null}
+  - {name: joint_4, role: null, candidate_role: wrist, channel: null, model: null, direction: null, pulse_min_us: null, pulse_max_us: null, neutral_deg: null, min_deg: null, max_deg: null, max_velocity_deg_s: null, max_acceleration_deg_s2: null, offset_deg: null}
+  - {name: actuator_5, role: null, candidate_role: gripper, channel: null, model: null, direction: null, pulse_min_us: null, pulse_max_us: null, neutral_deg: null, min_deg: null, max_deg: null, max_velocity_deg_s: null, max_acceleration_deg_s2: null, offset_deg: null}
+link_lengths_mm: {upper_arm: null, forearm: null, wrist: null}
+workspace_mm: {x: null, y: null, z: null}
+kinematic_model: uncommissioned

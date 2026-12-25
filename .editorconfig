@@ -1,0 +1,21 @@
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+indent_style = space
+
+[*.{js,mjs,json,yml,yaml,html,css}]
+indent_size = 2
+
+[*.{py,toml}]
+indent_size = 4
+
+[*.{bat,ps1}]
+end_of_line = crlf
+
+[*.sh]
+end_of_line = lf
+
+[*.md]
+trim_trailing_whitespace = false

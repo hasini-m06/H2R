@@ -1,0 +1,14 @@
+{
+  "colour_to_bin": {"red": "bin_red", "blue": "bin_blue", "yellow": "bin_yellow"},
+  "wrist_workspace_m": {"min": [-0.45, -0.20, 0.95], "max": [0.45, 0.50, 1.35]},
+  "retry_limit": 2,
+  "recovery_chunks": 30,
+  "stall_chunks": 8,
+  "progress_m": 0.01,
+  "grasp_near_m": 0.04,
+  "grasp_rise_m": 0.06,
+  "table_z_m": 0.98,
+  "lifted_above_table_m": 0.08,
+  "resting_below_m": 0.06,
+  "fallen_below_table_m": 0.02
+}

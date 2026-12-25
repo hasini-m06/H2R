@@ -1,0 +1,8 @@
+numpy
+pandas
+pyarrow
+h5py
+opencv-python
+mcap                 # framework/perception McapSpatialSource: read owner's ARKit LiDAR clips
+mcap-ros2-support    # ROS2-CDR decoding for the .mcap (sensor_msgs), no ROS install needed
+pytest

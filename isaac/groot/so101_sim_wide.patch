@@ -1,0 +1,214 @@
+--- a/so101_pickplace/__init__.py
++++ b/so101_pickplace/__init__.py
+@@ -26,6 +26,19 @@
+     disable_env_checker=True,
+ )
+ 
++gym.register(
++    id="SO101-PickPlace-Bin-Wide-IK-Abs-v0",
++    entry_point="isaaclab.envs:ManagerBasedRLEnv",
++    kwargs={"env_cfg_entry_point": f"{__name__}.wide_env_cfg:SO101PickPlaceWideIKAbsEnvCfg"},
++    disable_env_checker=True,
++)
++gym.register(
++    id="SO101-PickPlace-Bin-Wide-IK-Abs-Mimic-v0",
++    entry_point=f"{__name__}.mimic_env:SO101PickPlaceIKAbsMimicEnv",
++    kwargs={"env_cfg_entry_point": f"{__name__}.wide_env_cfg:SO101PickPlaceWideMimicEnvCfg"},
++    disable_env_checker=True,
++)
++
+ 
+ def register() -> None:
+     """No-op hook for ``--external_callback so101_pickplace.register`` (the import above registers)."""
+--- a/scripts/scripted_demos.py
++++ b/scripts/scripted_demos.py
+@@ -7,6 +7,7 @@
+ import argparse
+ import math
+ import os
++import random
+ 
+ from isaaclab.app import add_launcher_args, launch_simulation
+ 
+@@ -17,6 +18,7 @@
+ parser.add_argument("--num_success_steps", type=int, default=10)
+ parser.add_argument("--seed", type=int, default=0)
+ parser.add_argument("--debug", action="store_true")
++parser.add_argument("--vary", action="store_true", help="vary approach path, speed, heights and grasp yaw per episode")
+ add_launcher_args(parser)
+ args = parser.parse_args()
+ args.enable_cameras = True
+@@ -59,6 +61,7 @@
+ cfg.recorders.dataset_export_mode = DatasetExportMode.EXPORT_ALL
+ 
+ results = []
++rng = random.Random(args.seed)
+ with launch_simulation(cfg, args):
+     env = gym.make(args.task, cfg=cfg).unwrapped
+     dev = env.device
+@@ -74,24 +77,38 @@
+         bin_xy = p["bin_pos"][0, :2].tolist()
+         gy = grasp_yaw(cube[0], cube[1], cyaw)
+         by = math.atan2(bin_xy[1], bin_xy[0])
++        step, hover_z, carry_z, drop_z = MAX_STEP, HOVER_Z, CARRY_Z, DROP_Z
++        if args.vary:
++            step = rng.uniform(0.005, 0.011)
++            hover_z, carry_z = rng.uniform(0.07, 0.11), rng.uniform(0.12, 0.16)
++            drop_z = rng.uniform(0.09, 0.11)  # cube bottom stays above the 5 cm rim
++            gy += math.radians(rng.uniform(-8.0, 8.0))
++            by += math.radians(rng.uniform(-25.0, 25.0))
+         # (target xyz env frame, yaw, gripper closedness, max steps, position tolerance)
+         plan = [
+-            ((cube[0], cube[1], HOVER_Z), gy, 0.0, 90, 0.008),
++            ((cube[0], cube[1], hover_z), gy, 0.0, 90, 0.008),
+             ((cube[0], cube[1], GRASP_Z), gy, 0.0, 60, 0.004),
+             ((cube[0], cube[1], GRASP_Z), gy, 1.0, 30, None),  # close and wait
+-            ((cube[0], cube[1], CARRY_Z), gy, 1.0, 60, 0.01),
+-            ((bin_xy[0], bin_xy[1], CARRY_Z), by, 1.0, 90, 0.01),
+-            ((bin_xy[0], bin_xy[1], DROP_Z), by, 1.0, 40, 0.01),
+-            ((bin_xy[0], bin_xy[1], DROP_Z), by, 0.0, 25, None),  # open and wait
+-            ((bin_xy[0], bin_xy[1], CARRY_Z), by, 0.0, 30, None),
++            ((cube[0], cube[1], carry_z), gy, 1.0, 60, 0.01),
++            ((bin_xy[0], bin_xy[1], carry_z), by, 1.0, 90, 0.01),
++            ((bin_xy[0], bin_xy[1], drop_z), by, 1.0, 40, 0.01),
++            ((bin_xy[0], bin_xy[1], drop_z), by, 0.0, 25, None),  # open and wait
++            ((bin_xy[0], bin_xy[1], carry_z), by, 0.0, 30, None),
+         ]
++        if args.vary:  # come in from a random side: one extra waypoint above and beside the cube
++            side = rng.uniform(-math.pi, math.pi)
++            off = rng.uniform(0.0, 0.04)
++            via = (cube[0] + off * math.cos(side), cube[1] + off * math.sin(side), hover_z + rng.uniform(0.0, 0.04))
++            plan.insert(0, (via, gy, 0.0, 90, 0.015))
+         cmd = p["eef_pos"][0].clone()
+         succ_count, success, done = 0, False, False
+         for plan_i, (target, yaw, grip, max_steps, tol) in enumerate(plan):
+             target = torch.tensor(target, device=dev)
+             q_env = down_quat(yaw, dev)
++            if args.vary and tol is not None:  # slow episodes need more steps; close/open waits stay fixed
++                max_steps = int((target - cmd).abs().max() / step) + 45
+             for _ in range(max_steps):
+-                cmd = cmd + (target - cmd).clamp(-MAX_STEP, MAX_STEP)
++                cmd = cmd + (target - cmd).clamp(-step, step)
+                 root_pos = robot.data.root_pos_w.torch[:1] - env.scene.env_origins[:1]
+                 pos_b, quat_b = math_utils.subtract_frame_transforms(
+                     root_pos, robot.data.root_quat_w.torch[:1], cmd.unsqueeze(0), q_env
+@@ -122,7 +139,7 @@
+                                ("jaw", robot.data.body_link_pos_w.torch[:1, ji])):
+                     loc, _ = math_utils.subtract_frame_transforms(gp, gq, wp)
+                     print(f"    {nm} in gripper-link frame: {[round(v, 4) for v in loc[0].tolist()]}")
+-                if ep == 0 and plan_i in (1, 2, 3):
++                if ep == 0 and plan_i - args.vary in (1, 2, 3):
+                     from PIL import Image
+                     for cam in ("front", "wrist"):
+                         Image.fromarray(pp[cam][0].cpu().numpy()).save(f"samples/debug_ep0_phase{plan_i}_{cam}.png")
+--- /dev/null
++++ b/so101_pickplace/wide_env_cfg.py
+@@ -0,0 +1,108 @@
++"""Wider-variety variant of the pick-and-place envs (separate task ids; the original envs are untouched).
++
++Adds: wider cube box and yaw, moving bin, noisier robot start, red shade of the cube, front camera jitter.
++Light, HDRI and table mat colour are already randomized by the base ``EventCfg``. Ranges are mirrored in
++code-red-vortex ``isaac/groot/so101_eval.py``.
++"""
++
++from __future__ import annotations
++
++import math
++import random
++
++import torch
++
++import isaaclab.utils.math as math_utils
++from isaaclab.managers import EventTermCfg as EventTerm
++from isaaclab.managers import SceneEntityCfg
++from isaaclab.utils import configclass
++
++from isaaclab_tasks.contrib.stack.mdp import stack_events
++
++from .mimic_env_cfg import SO101PickPlaceIKAbsMimicEnvCfg
++from .pickplace_env_cfg import CUBE_SIZE, EventCfg, SO101PickPlaceIKAbsEnvCfg
++
++CUBE_X, CUBE_Y = (0.13, 0.26), (0.02, 0.16)
++# bin outer half width in y is ~0.0625, so its near edge stays <= -0.0175 and never reaches the cube box
++BIN_X, BIN_Y = (0.17, 0.23), (-0.13, -0.08)
++
++
++def randomize_cube_shade(env, env_ids, asset_cfg: SceneEntityCfg):
++    """Vary the shade of red only: the language instruction says "red cube"."""
++    from pxr import Gf, Usd, UsdShade
++
++    from isaaclab.sim.utils import find_matching_prims
++
++    prims = find_matching_prims(env.scene[asset_cfg.name].cfg.prim_path)  # one per env, in env order
++    for prim in (prims[i] for i in env_ids.tolist()):
++        color = Gf.Vec3f(random.uniform(0.55, 1.0), random.uniform(0.0, 0.15), random.uniform(0.0, 0.15))
++        for p in Usd.PrimRange(prim):
++            if p.IsA(UsdShade.Shader):
++                attr = p.GetAttribute("inputs:diffuseColor")
++                if attr:
++                    attr.Set(color)
++
++
++def jitter_camera(env, env_ids, pos_range: float, rot_range: float, asset_cfg: SceneEntityCfg):
++    """Move a fixed camera around its configured pose (never cumulative)."""
++    camera = env.scene[asset_cfg.name]
++    offset, n = camera.cfg.offset, len(env_ids)
++
++    def noise(scale):
++        return (torch.rand((n, 3), device=env.device) * 2 - 1) * scale
++
++    pos = env.scene.env_origins[env_ids] + torch.tensor(offset.pos, device=env.device) + noise(pos_range)
++    d = noise(rot_range)
++    rot = math_utils.quat_mul(
++        math_utils.quat_from_euler_xyz(d[:, 0], d[:, 1], d[:, 2]),
++        torch.tensor(offset.rot, device=env.device).expand(n, 4),
++    )
++    camera.set_world_poses(pos, rot, env_ids, convention="world")
++
++
++@configclass
++class WideEventCfg(EventCfg):
++    randomize_bin_pose = EventTerm(
++        func=stack_events.randomize_object_pose,
++        mode="reset",
++        params={"pose_range": {"x": BIN_X, "y": BIN_Y}, "asset_cfgs": [SceneEntityCfg("bin")]},
++    )
++    randomize_cube_shade = EventTerm(
++        func=randomize_cube_shade, mode="reset", params={"asset_cfg": SceneEntityCfg("cube")}
++    )
++    jitter_front_cam = EventTerm(
++        func=jitter_camera,
++        mode="reset",
++        params={"pos_range": 0.02, "rot_range": math.radians(3.0), "asset_cfg": SceneEntityCfg("front_cam")},
++    )
++
++
++def widen(cfg):
++    cfg.events.randomize_cube_pose.params["pose_range"] = {
++        "x": CUBE_X,
++        "y": CUBE_Y,
++        "z": (CUBE_SIZE / 2 + 0.002, CUBE_SIZE / 2 + 0.002),
++        "yaw": (-math.pi / 4, math.pi / 4),
++    }
++    cfg.events.randomize_joint_state.params["std"] = 0.06
++
++
++@configclass
++class SO101PickPlaceWideIKAbsEnvCfg(SO101PickPlaceIKAbsEnvCfg):
++    events: WideEventCfg = WideEventCfg()
++
++    def __post_init__(self):
++        super().__post_init__()
++        widen(self)
++
++
++@configclass
++class SO101PickPlaceWideMimicEnvCfg(SO101PickPlaceIKAbsMimicEnvCfg):
++    events: WideEventCfg = WideEventCfg()
++
++    def __post_init__(self):
++        super().__post_init__()
++        widen(self)
++        self.datagen_config.name = "so101_pickplace_bin_wide"
++        self.datagen_config.seed = 2
++        self.datagen_config.max_num_failures = 1000

@@ -1,0 +1,32 @@
+# Every external version this project depends on, in one place. Change a pin here and where it is used, together.
+
+[node]
+node = ">=20"                     # studio/package.json "engines"; CI uses 22
+electron = "45.7.0"               # studio/package.json
+three = "0.170.0"                 # studio/package.json
+lockfile = "studio/package-lock.json"
+
+[python]
+studio_tools = "3.12"             # studio/tools/groot_export/requirements.txt
+isaac = "3.12"                    # isaac/setup.sh: uv sync --python 3.12
+groot = "3.10"                    # isaac/groot/INSTALL.md (groot-n16-venv)
+
+[isaac]
+isaac_sim = "6.2.0"               # installed by Isaac Lab's "isaacsim" extra
+isaac_lab_commit = "0e073af84d22439a71dcbb5078d37e354673c058"   # isaac/setup.sh COMMIT
+isaac_lab_lock = "uv sync --frozen"                               # Isaac Lab's own uv.lock at that commit
+
+[groot]
+model = "GR00T N1.6"
+repo = "https://github.com/NVIDIA/Isaac-GR00T"
+contract_ref = "origin/n1d6 @ 9b37aa1"      # isaac/groot/DATA_CONTRACT.md: code the data contract was checked against
+installed_ref = "n1.6-release @ ead5283"    # isaac/groot/INSTALL.md: checkout in the GR00T environment
+torch = "2.7.1+cu128"
+flash_attn = "2.7.4.post1"
+
+[robot]
+urdf = "unitreerobotics/unitree_ros, commit in studio/web/assets/g1/SOURCE_COMMIT"
+isaac_asset = "Isaac Lab G1_INSPIRE_FTP_CFG (g1_29dof_inspire_hand.usd)"
+
+[mediapipe]
+tasks_vision = "^0.10.21"         # studio/package.json

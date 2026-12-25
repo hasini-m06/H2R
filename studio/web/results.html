@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CODE RED // Results</title>
+<style>
+:root{--bg:#0a0d0d;--panel:#111817;--line:#2b3935;--ink:#e8f0e9;--muted:#899690;--cyan:#72dfe0;--amber:#f2d98b}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+a{color:var(--cyan)}:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}
+main{max-width:1200px;margin:auto;padding:20px 16px}
+header{display:flex;justify-content:space-between;align-items:end;flex-wrap:wrap;gap:14px;margin-bottom:10px}h1{margin:4px 0;font-size:23px}
+.eyebrow{font:11px monospace;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.notice{border:1px solid #6b5a2a;background:#1c1a10;color:var(--amber);padding:9px 13px;border-radius:4px;font-size:13px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;margin-bottom:14px}
+h2{margin:0 0 9px;font-size:16px}h3{margin:10px 0 4px;font-size:13px}
+.tablewrap{overflow:auto;margin-bottom:8px}table{width:100%;border-collapse:collapse;font:12px monospace}
+caption{text-align:left;padding:6px 0;font:600 13px system-ui,sans-serif}
+th,td{text-align:left;vertical-align:top;padding:5px 6px;border-bottom:1px solid var(--line);font-weight:400}thead th{color:var(--muted)}
+.missing{color:var(--amber);font:12px monospace}.log{font:12px monospace;color:var(--muted);overflow-wrap:anywhere}
+.videos{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}figure{margin:0}video{width:100%;background:#000}
+figcaption{font:11px monospace;color:var(--muted)}summary{cursor:pointer;padding:6px 0}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="eyebrow">VORTEX · simulation only · read from saved files</div><h1>Results</h1></div>
+    <a href="simulation.html">open robot simulation →</a>
+  </header>
+  <p id="loading" role="status">Loading…</p>
+  <p class="notice" id="unreachable" hidden>The repository files are not reachable from here. Open this page in the desktop app (View → Results), or serve the repository root over http.</p>
+  <section aria-labelledby="h-scores"><h2 id="h-scores">Scores: learned and assisted are counted separately</h2><div id="so101"></div><div id="g1"></div></section>
+  <section aria-labelledby="h-status"><h2 id="h-status">Training status (last log line)</h2><div id="status"></div></section>
+  <section aria-labelledby="h-videos"><h2 id="h-videos">Evaluation videos</h2><div id="videos"></div></section>
+  <section aria-labelledby="h-knowledge"><h2 id="h-knowledge">Task knowledge</h2><div id="knowledge"></div></section>
+  <section aria-labelledby="h-failures"><h2 id="h-failures">What failed</h2><div id="failures"></div></section>
+</main>
+<script src="core/results.js"></script>
+<script src="ui/results.js"></script>
+</body>
+</html>

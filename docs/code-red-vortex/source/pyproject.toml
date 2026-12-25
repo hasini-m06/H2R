@@ -1,0 +1,12 @@
+# Tool settings for the Python parts (isaac/, studio/tools/). The Isaac scripts run from their own folders and are not an installable package.
+[tool.ruff]
+target-version = "py310"
+line-length = 140
+extend-exclude = ["third_party", ".venv", "node_modules"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]          # syntax errors, undefined names, unused imports
+ignore = ["F403", "F405"]     # the sim scripts deliberately use `from common import *`
+
+[tool.pytest.ini_options]
+addopts = "-q -p no:cacheprovider"

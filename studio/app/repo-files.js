@@ -1,0 +1,30 @@
+// Read-only access to the few repo files the Results page shows. An allowlist, not the repo root:
+// data/raw holds recordings of people and must never be reachable from a page.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const ALLOWED = [
+  /^data\/so101\/eval_results\.jsonl$/,
+  /^data\/so101\/loop\/(rounds\.csv|loop\.log)$/,
+  /^data\/so101\/loop\/eval(\/[\w.-]+\/videos(\/[\w.-]+\.mp4)?)?$/,
+  /^data\/g1\/pipeline\.log$/,
+  /^data\/g1\/run1\/eval(\/(control|human)(\/front_[\w.-]+\.json|\/videos(\/[\w.-]+\.mp4)?)?)?$/,
+  /^docs\/JOURNEY\.md$/,
+  /^framework\/tasks\/cube_sort_knowledge\.json$/,
+];
+const allowed = (root, file) => ALLOWED.some((re) => re.test(path.relative(root, file).split(path.sep).join('/')));
+
+// -> { file } | { dir: [names] } | { status: 403 | 404 }
+function resolveRepo(repo, rel) {
+  const file = path.resolve(repo, './' + rel);
+  if (!allowed(repo, file)) return { status: 403 };
+  try {
+    const real = fs.realpathSync(file); // a symlink must not lead out of the allowlist
+    if (!allowed(fs.realpathSync(repo), real)) return { status: 403 };
+    return fs.statSync(real).isDirectory() ? { dir: fs.readdirSync(real).sort() } : { file: real };
+  } catch {
+    return { status: 404 };
+  }
+}
+
+module.exports = { resolveRepo };

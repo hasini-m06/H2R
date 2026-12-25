@@ -1,0 +1,20 @@
+# Isaac Sim 6.2 + Isaac Lab for the G1 sort/stack scene, on Linux with an NVIDIA GPU.
+# Isaac Sim and Isaac Lab are downloaded into the third_party volume on first start (about 40 GB), not baked into the image,
+# because their install checks the GPU, which is not visible while an image is built.
+#   docker compose run --rm isaac            # live demo
+#   docker compose run --rm isaac run sort   # scripted expert, seeds 9000-9015
+# Needs the NVIDIA Container Toolkit on the host. Starting it means you accept NVIDIA's Isaac Sim licence.
+FROM nvidia/cuda:12.8.1-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 OMNI_KIT_ACCEPT_EULA=YES
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git ffmpeg curl ca-certificates libgl1 libglu1-mesa libxrender1 libxi6 libxkbcommon0 libxt6 libegl1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /usr/local/bin/
+
+WORKDIR /opt/code-red-vortex
+COPY isaac/ isaac/
+COPY codered.sh versions.toml ./
+
+VOLUME /opt/code-red-vortex/isaac/third_party
+ENTRYPOINT ["/bin/bash", "-c", "if [ \"$1\" = run ]; then shift; exec isaac/run.sh \"$@\"; else exec ./codered.sh isaac \"$@\"; fi", "--"]

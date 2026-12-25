@@ -1,0 +1,25 @@
+services:
+  studio:
+    build: { context: ., dockerfile: docker/Dockerfile.studio }
+    volumes:
+      - ./studio/data:/opt/code-red-vortex/studio/data
+
+  isaac:
+    build: { context: ., dockerfile: docker/Dockerfile.isaac }
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+    volumes:
+      - isaac-third-party:/opt/code-red-vortex/isaac/third_party
+      - /tmp/.X11-unix:/tmp/.X11-unix
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    stdin_open: true
+    tty: true
+
+volumes:
+  isaac-third-party:

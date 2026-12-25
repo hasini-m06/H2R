@@ -1,0 +1,24 @@
+# Workspace holding large downloads and outputs (models, Isaac-GR00T, venvs, checkpoints).
+# Created by the install scripts; never committed. See docs/DATA.md.
+robotics
+robotics/
+ft_trials/
+
+# Never commit heavy artifacts anywhere in the tree.
+*.safetensors
+*.pt
+*.ckpt
+*.parquet
+*.hdf5
+*.h5
+checkpoints/
+wandb/
+
+# Python / env
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# local recordings (large, contain faces)
+/data/
