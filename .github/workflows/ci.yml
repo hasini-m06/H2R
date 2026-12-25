@@ -24,7 +24,7 @@ jobs:
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"   # tests run in Node; the Electron app is not started in CI
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -41,7 +41,7 @@ jobs:
         working-directory: studio
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - uses: actions/setup-python@v5
