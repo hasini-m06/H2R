@@ -444,7 +444,9 @@ final class SensorGateway: NSObject, ObservableObject, ARSessionDelegate {
     }
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
-        guard frame.timestamp - lastFrameTimestamp >= 0.10 else { return }
+        // Keep the preview responsive while bounding encode/network work. The
+        // sender retains only one in-flight frame and the newest pending AR frame.
+        guard frame.timestamp - lastFrameTimestamp >= (1.0 / 15.0) else { return }
         lastFrameTimestamp = frame.timestamp
 
         let tracking = Self.trackingDescription(frame.camera.trackingState)

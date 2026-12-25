@@ -74,7 +74,7 @@ The package's mock receiver validates these lengths. When testing against the la
 - Scene-depth capture when supported by the device.
 - Camera intrinsics, camera transform and tracking-state metadata.
 - Depth Float32 little-endian serialization and optional confidence-map serialization.
-- Maximum 10 FPS send cadence and bounded buffering: one packet in flight plus only the newest pending AR frame.
+- Maximum 15 FPS send cadence and bounded buffering: one packet in flight plus only the newest pending AR frame.
 - Explicit stop; camera/network stream is stopped when the app enters the background.
 - Visible frame count, send-rate estimate, RGB size, tracking state and LiDAR capability.
 

@@ -54,6 +54,26 @@ def test_cube_detector_finds_synthetic_red_square():
     assert result.cubes[0]['pixel']==pytest.approx([125,105],abs=1)
     assert result.cubes[0]['bbox']==[100,80,51,51]
 
+def test_cube_detector_converts_full_resolution_frame_to_hsv_once(monkeypatch):
+    import cv2
+    from h2r.vision import workspace
+    frame=np.zeros((1440,1920,3),dtype=np.uint8)
+    cv2.rectangle(frame,(400,300),(520,420),(0,0,255),-1)
+    original=workspace.cv2.cvtColor
+    calls=[]
+    def counted(*args,**kwargs):
+        calls.append(1)
+        return original(*args,**kwargs)
+    monkeypatch.setattr(workspace.cv2,'cvtColor',counted)
+    detections=workspace.detect_cubes(frame,{
+        'red':([0,100,70],[12,255,255]),
+        'green':([38,65,55],[88,255,255]),
+        'blue':([90,75,55],[135,255,255]),
+        'yellow':([18,90,80],[38,255,255]),
+    },min_area=350)
+    assert len(calls)==1
+    assert len(detections)==1 and detections[0]['colour']=='red'
+
 def test_workspace_calibration_rejects_degenerate_corners():
     from h2r.vision.workspace import WorkspaceMap
     with pytest.raises(ValueError): WorkspaceMap([[0,0],[1,0],[2,0],[3,0]],[[0,0],[1,0],[2,0],[3,0]])

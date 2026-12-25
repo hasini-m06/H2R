@@ -23,8 +23,13 @@ def segment_hsv(frame_bgr, lower, upper):
 
 def detect_cubes(frame_bgr, thresholds: dict, min_area: float = 300):
     detections=[]
+    # One full-frame BGR -> HSV conversion is expensive at iPhone resolution.
+    # Reuse it across every colour mask instead of repeating it per threshold.
+    hsv=cv2.cvtColor(frame_bgr,cv2.COLOR_BGR2HSV)
+    kernel=np.ones((3,3),np.uint8)
     for colour,(lower,upper) in thresholds.items():
-        mask=segment_hsv(frame_bgr,lower,upper)
+        mask=cv2.inRange(hsv,np.array(lower,dtype=np.uint8),np.array(upper,dtype=np.uint8))
+        mask=cv2.morphologyEx(mask,cv2.MORPH_OPEN,kernel)
         contours,_=cv2.findContours(mask,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
         for contour in contours:
             area=cv2.contourArea(contour)
