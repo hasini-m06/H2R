@@ -19,7 +19,7 @@ jobs:
     env:
       OMNI_KIT_ACCEPT_EULA: "YES"   # whoever registers this runner accepts NVIDIA's Isaac Sim licence for it
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: nvidia-smi
       - run: isaac/setup.sh
       - run: isaac/run.sh sort ${{ inputs.seed }} ${{ inputs.seed }}
