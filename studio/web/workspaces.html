@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>H2R Studio · Overview</title>
+<style>
+  .overview{display:grid;gap:28px}.overview-section{display:grid;gap:14px}.section-heading{display:flex;align-items:end;justify-content:space-between;gap:18px;border-bottom:1px solid #263447;padding-bottom:12px}.section-heading h2{margin:0;font-size:17px;letter-spacing:-.02em}.section-heading p{margin:4px 0 0;color:#91a0b4;font-size:12px}.section-kicker{color:#82b7ff;font:10px ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase}.learning .section-kicker{color:#b9a2ff}.destination-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.learning-grid{grid-template-columns:repeat(4,minmax(0,1fr))}.destination{display:flex;min-height:142px;flex-direction:column;align-items:flex-start;padding:17px;background:#111925;border:1px solid #263447;border-radius:10px;color:#e8edf5;text-decoration:none!important;transition:background .15s,border-color .15s,transform .15s}.destination:hover{background:#162131;border-color:#45628a;transform:translateY(-1px)}.learning .destination:hover{border-color:#615388}.destination:focus-visible{outline:2px solid #82b7ff;outline-offset:2px}.destination .d-icon{display:grid;place-items:center;width:32px;height:32px;margin-bottom:12px;border-radius:9px;background:#1a2a40;color:#82b7ff;font-size:16px}.learning .d-icon{background:#28233b;color:#b9a2ff}.destination strong{font-size:14px;font-weight:650}.destination p{margin:5px 0 15px;color:#91a0b4;font-size:12px;line-height:1.45}.destination .open{margin-top:auto;color:#82b7ff;font-size:11px;font-weight:650;letter-spacing:.02em}.learning .open{color:#b9a2ff}.overview-status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.status-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:#0e1520;border:1px solid #202c3c;border-radius:8px}.status-item span{color:#91a0b4;font-size:11px}.status-item b{color:#c8d4e4;font-size:11px;font-weight:600;text-align:right}.evidence-strip{display:grid;grid-template-columns:1fr 1fr;gap:16px;padding:16px 0;border-top:1px solid #263447}.evidence-group h3{margin:0 0 8px;color:#aab7c9;font-size:12px;font-weight:600}.record-list{display:flex;flex-wrap:wrap;gap:6px;margin:0;padding:0;list-style:none}.record-list li{max-width:100%;padding:6px 8px;border:1px solid #263447;border-radius:6px;background:#111925;font:10px ui-monospace,monospace}.record-list a{overflow-wrap:anywhere}.record-list .empty{color:#91a0b4}.evidence-summary{max-height:180px;overflow:auto;margin:12px 0 0;padding:12px;background:#0e1520;border:1px solid #263447;border-radius:8px;color:#aab7c9;white-space:pre-wrap;font:11px/1.5 ui-monospace,monospace}.overview details summary{cursor:pointer;color:#91a0b4;font-size:11px}.overview details summary:hover{color:#82b7ff}
+  @media(max-width:1050px){.learning-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media(max-width:760px){.destination-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.overview-status{grid-template-columns:1fr 1fr}}
+  @media(max-width:520px){.destination-grid,.learning-grid,.overview-status,.evidence-strip{grid-template-columns:1fr}.section-heading{align-items:flex-start;flex-direction:column}.destination{min-height:126px}}
+</style>
+</head>
+<body>
+<main class="overview">
+  <section class="overview-section" aria-labelledby="live-heading">
+    <div class="section-heading"><div><span class="section-kicker">Live workspace</span><h2 id="live-heading">Observe the system</h2><p>Open a live capability in its existing workspace.</p></div></div>
+    <div class="destination-grid">
+      <a class="destination" href="human-arm.html"><span class="d-icon" aria-hidden="true">◎</span><strong>Human Motion</strong><p>Webcam tracking with the existing simulated robot view.</p><span class="open">Open workspace →</span></a>
+      <a class="destination" href="h2r.html"><span class="d-icon" aria-hidden="true">◉</span><strong>Vision + LiDAR</strong><p>iPhone RGB, cube overlays, depth status and coordinate frame.</p><span class="open">Open workspace →</span></a>
+      <a class="destination" href="h2r.html#pick-sort"><span class="d-icon" aria-hidden="true">◇</span><strong>Pick &amp; Sort</strong><p>Review detections and the available non-actuating preview.</p><span class="open">Open preview →</span></a>
+    </div>
+    <div class="overview-status" aria-label="Workspace status summary">
+      <div class="status-item"><span>iPhone RGB + depth</span><b>Live status on Vision + LiDAR</b></div>
+      <div class="status-item"><span>Physical robot connection</span><b>Not provided by this app</b></div>
+      <div class="status-item"><span>Pick &amp; sort execution</span><b>Preview only</b></div>
+    </div>
+  </section>
+  <section class="overview-section learning" aria-labelledby="learning-heading">
+    <div class="section-heading"><div><span class="section-kicker">Learning workspace</span><h2 id="learning-heading">Review data and results</h2><p>Navigate to repository-backed learning and evaluation views.</p></div></div>
+    <div class="destination-grid learning-grid">
+      <a class="destination" href="dataset.html"><span class="d-icon" aria-hidden="true">▤</span><strong>Dataset</strong><p>Inspect available clips and dataset export.</p><span class="open">Open dataset →</span></a>
+      <a class="destination" href="results.html#h-status"><span class="d-icon" aria-hidden="true">↗</span><strong>Training</strong><p>Review saved GR00T training records and status.</p><span class="open">Open training records →</span></a>
+      <a class="destination" href="results.html#h-scores"><span class="d-icon" aria-hidden="true">◷</span><strong>Evaluation</strong><p>Compare recorded runs and available scores.</p><span class="open">Open evaluation →</span></a>
+      <a class="destination" href="simulation.html"><span class="d-icon" aria-hidden="true">▷</span><strong>Rollouts</strong><p>Run and review episodes in the existing scripted G1 simulation.</p><span class="open">Open rollouts →</span></a>
+    </div>
+  </section>
+  <details>
+    <summary>Repository evidence available in this checkout</summary>
+    <div class="evidence-strip">
+      <div class="evidence-group"><h3>GR00T training records</h3><ul id="training-files" class="record-list"><li class="empty">Reading checked-in file list…</li></ul></div>
+      <div class="evidence-group"><h3>Evaluation records</h3><ul id="evaluation-files" class="record-list"><li class="empty">Reading checked-in file list…</li></ul></div>
+    </div>
+    <pre id="training-summary" class="evidence-summary">Loading repository evidence…</pre>
+  </details>
+</main>
+<script src="ui/workspaces.js"></script>
+<script src="ui/nav.js"></script>
+</body>
+</html>

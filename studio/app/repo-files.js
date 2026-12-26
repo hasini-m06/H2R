@@ -1,4 +1,4 @@
-// Read-only access to the few repo files the Results and Proof pages show. An allowlist, not the repo root:
+// Read-only access to result files and selected training evidence. An allowlist, not the repo root:
 // data/raw holds recordings of people and must never be reachable from a page. The clip previews may show
 // people too: they are served from this machine only and never committed.
 const fs = require('node:fs');
@@ -14,6 +14,11 @@ const ALLOWED = [
   /^data\/runs(\/[\w.-]+\.(json|mp4|png))?$/, // flat: run records and their media
   /^data\/processed\/video_task\/previews\/[\w.-]+\.png$/,
   /^framework\/tasks\/cube_sort_knowledge\.json$/,
+  /^docs\/evidence\/README\.md$/,
+  /^docs\/evidence\/g1_humanoid\/training$/,
+  /^docs\/evidence\/g1_humanoid\/training\/gr00t_vram_trials(?:\/[\w.-]+\.log)?$/,
+  /^docs\/evidence\/g1_humanoid\/training\/vram_and_loss\.png$/,
+  /^docs\/evidence\/g1_humanoid\/eval(?:\/(?:open_loop_eval\.log|inference_server\.log|open_loop_eval_traj0_ckpt40\.jpeg))?$/,
 ];
 const allowed = (root, file) => ALLOWED.some((re) => re.test(path.relative(root, file).split(path.sep).join('/')));
 

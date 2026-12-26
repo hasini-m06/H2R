@@ -7,7 +7,7 @@ const { runExport } = require('./dataset-export');
 const { resolveRepo } = require('./repo-files');
 
 const ROOT = path.resolve(__dirname, '..');
-const PAGES = { simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
+const PAGES = { workspaces: 'app://code-red/web/workspaces.html', simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -29,6 +29,8 @@ function menu(win) {
   const go = (url) => () => win.loadURL(url);
   return Menu.buildFromTemplate([
     { label: 'View', submenu: [
+      { label: 'LIVE / LEARNING workspaces', accelerator: 'CmdOrCtrl+0', click: go(PAGES.workspaces) },
+      { type: 'separator' },
       { label: '1. Video (human-video pipeline)', accelerator: 'CmdOrCtrl+1', click: go(PAGES.pipeline) },
       { label: '2. 2D to 3D (body mocap)', accelerator: 'CmdOrCtrl+2', click: go(PAGES.mocap) },
       { label: '3. Robot (G1 simulator)', accelerator: 'CmdOrCtrl+3', click: go(PAGES.simulator) },
@@ -57,7 +59,7 @@ function createWindow() {
     if (!url.startsWith('app://code-red/')) { e.preventDefault(); shell.openExternal(url); }
   });
   Menu.setApplicationMenu(menu(win));
-  win.loadURL(PAGES.simulator);
+  win.loadURL(PAGES.workspaces);
 }
 
 // Dataset view's "Generate dataset" button. One export at a time; only our own pages may start it.

@@ -38,7 +38,7 @@
 <main>
   <div class="kicker">H2R-Sort · full-body mocap → live robot arm control · physics simulation</div>
   <h1>Human arm</h1>
-  <div class="notice"><b>REAL TRACKING, SIMULATED ROBOT.</b> Your shoulders, elbows and wrists are tracked from the webcam by Google MediaPipe Pose, and your hands and pinch by Hand Landmarker (both on this computer: GPU if it works, otherwise CPU). The directions of your upper arm and forearm, measured against your own torso, give the robot's hand target and elbow, so its arm bends the way yours does; the G1's 7-joint arm follows by inverse kinematics. In free space its wrist and fingers copy yours as far as its joints allow; near the table or a cube they go back to the grasping posture. The robot, cubes and grasps run in the physics simulation. Your left arm drives the robot's left arm. Depth comes from a single camera and is the least accurate axis.</div>
+  <div class="notice"><b>REAL TRACKING · SIMULATED ROBOT.</b> Webcam tracking is local to this page. Robot motion, cubes and grasps run in the existing G1 simulation; this view does not connect to the physical metal arm.</div>
   <div class="grid">
     <section class="card">
       <h2>You · webcam (mirrored)</h2>
@@ -53,12 +53,12 @@
         </select>
         <label class="mono" title="The computer helps: hold your hand still near a cube and the robot hand is guided onto it and grips by itself; near the cube's own bin it is guided over it and lets go."><input type="checkbox" id="assist" checked> Grab assist</label>
       </div>
-      <ol class="steps">
+      <details class="steps-guide"><summary>Tracking and control guide</summary><ol class="steps">
         <li>Sit or stand so your head, shoulders, elbows and hands are in view.</li>
         <li>Sit back so your elbows and hands are in the picture: the robot starts copying your arms straight away (no calibration needed; <b>Calibrate</b> is optional and just measures your arm length).</li>
         <li><b>Copy my arms</b> (default): the robot's upper arms and forearms follow yours. A tilted camera is corrected, best with your hips in the picture. <b>Table control</b>: one raised hand works like a mouse over the table (left/right, and up to reach farther); the joints are not copied.</li>
         <li>With <b>Grab assist</b> on (default), bring the robot hand near a cube and hold still for a moment: the arrow and white frame show which cube it will take (if it is the wrong one, move away from it), then it lines up, grips and lifts by itself. Carry it toward the bin the arrow now marks and it lets go over the bin. With it off, <b>pinch</b> (or press <b>Space</b>) to close the hand.</li>
-      </ol>
+      </ol></details>
     </section>
     <section class="card">
       <h2>G1 · seen from above its head (matches your mirrored webcam) · physics simulation</h2>

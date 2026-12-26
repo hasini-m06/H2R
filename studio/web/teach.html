@@ -41,7 +41,8 @@
 <main>
   <div class="kicker">H2R-Sort · RGB mocap → learned skill → physics simulation</div>
   <h1>Teach the robot by demonstration</h1>
-  <div class="notice"><b>REAL TRACKING, SIMULATED ROBOT.</b> Your hand is tracked from the camera by Google MediaPipe (on this CPU). A pinch (thumb to index) grabs, opening releases. Your demonstrations are turned into a learned skill (speed, path shape, release offset, colour order), which the simulated Unitree G1 then executes in the physics simulation on new layouts. Height is not measured from a single camera: the robot carries at a fixed safe height.</div>
+  <div class="notice"><b>REAL TRACKING · SIMULATED ROBOT.</b> Hand tracking and demonstration capture run locally. Learned skills execute in the existing G1 simulation.</div>
+  <details class="scope-details"><summary>Tracking and measurement notes</summary><p>Your hand is tracked from the camera by Google MediaPipe (on this CPU). A pinch (thumb to index) grabs, opening releases. Your demonstrations are turned into a learned skill (speed, path shape, release offset, colour order), which the simulated Unitree G1 then executes in the physics simulation on new layouts. Height is not measured from a single camera: the robot carries at a fixed safe height.</p></details>
   <div class="grid">
     <section class="card">
       <h2><b>1</b> · Demonstrate · pinch over a cube, carry it to its bin, open your hand</h2>

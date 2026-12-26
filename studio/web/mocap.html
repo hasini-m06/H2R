@@ -35,7 +35,8 @@
 <main>
   <div class="kicker">H2R-Sort · real video · RGB full-body motion capture</div>
   <h1>Body mocap: 2D video → 3D body + hands</h1>
-  <div class="notice"><b>REAL VIDEO, REAL MODEL.</b> The whole body is tracked by Google MediaPipe Pose Landmarker (33 keypoints: head, shoulders, elbows, wrists, hips, knees, ankles, feet) and the hands by Hand Landmarker (21 keypoints each), both Apache-2.0, running on this computer's CPU. 3D coordinates are in metres around the hips; hands are attached at the body's wrists. Distance from the camera is not measured (one camera), and body parts out of frame are hidden.</div>
+  <div class="notice"><b>LOCAL VIDEO TRACKING.</b> Body and hand landmarks are visualized in metres around the hips. Camera distance is not measured.</div>
+  <details class="scope-details"><summary>Tracking model and coordinate notes</summary><p>The whole body is tracked by Google MediaPipe Pose Landmarker (33 keypoints: head, shoulders, elbows, wrists, hips, knees, ankles, feet) and the hands by Hand Landmarker (21 keypoints each), both Apache-2.0, running on this computer's CPU. 3D coordinates are in metres around the hips; hands are attached at the body's wrists. Distance from the camera is not measured (one camera), and body parts out of frame are hidden.</p></details>
   <div class="grid">
     <section class="card">
       <h2>2D input · keypoints drawn on the frame</h2>

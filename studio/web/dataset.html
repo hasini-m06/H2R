@@ -48,11 +48,11 @@ pre{font:12px/1.45 monospace;color:var(--muted);margin:0;white-space:pre;overflo
 <main>
   <header>
     <div><div class="eyebrow">H2R-SORT · saved data · GR00T LeRobot v2.1 + Isaac Lab HDF5</div><h1>Dataset export</h1></div>
-    <div class="gen"><span class="cap" id="genstatus" role="status"></span><button class="primary" id="generate">Generate dataset</button><a class="mono" href="pipeline.html" style="color:var(--cyan)">open pipeline →</a></div>
+    <div class="gen"><span class="cap" id="genstatus" role="status"></span><button class="primary" id="generate">Generate dataset</button></div>
   </header>
-  <div class="notice"><b>SYNTHETIC.</b> These are the 30 synthetic human demo clips from the pipeline view, run through the real pipeline code and saved to <code>data/export/</code>. Raw clip and ground truth → processed 2D→3D reconstruction → gate results → 20 Hz G1 supervision in GR00T and Isaac Lab formats. The robot camera is the pipeline's raster camera with stick arms, not an Isaac Sim render.</div>
+  <div class="notice"><b>SYNTHETIC DATA.</b> 30 generated clips feed the existing export workflow. These are not real iPhone recordings or Isaac Sim renders.</div>
 
-  <div class="card" id="empty" hidden><h2>No dataset yet</h2><p>Press <b>Generate dataset</b> (top right). It runs the pipeline on all 30 demo clips, writes <code>data/export/</code> and validates it, which takes about a minute.</p><p class="cap" id="emptyerr"></p></div>
+  <div class="card" id="empty" hidden><h2>No export yet</h2><p>Generate the available synthetic dataset using the button above.</p><p class="cap" id="emptyerr"></p></div>
 
   <div id="app" hidden>
   <div class="stats" id="stats"></div>
