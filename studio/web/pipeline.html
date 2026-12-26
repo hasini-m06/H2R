@@ -35,7 +35,7 @@ pre{font:12px monospace;white-space:pre-wrap;color:var(--muted);margin:6px 0 0}
     <div><div class="eyebrow">H2R-SORT · human video → robot supervision · team XP Robotics</div><h1>Human-to-robot pipeline (synthetic prototype)</h1></div>
     <a class="mono" href="simulation.html" style="color:var(--cyan)">open robot simulation →</a>
   </header>
-  <div class="notice"><b>LIVE CAMERA AND RECORDINGS ARE REAL 2D → 3D.</b> Click the four corners of something flat of known size on the table (an A4 sheet, or one of the paper zones) and keep the camera still, looking down at the table at 30° or more. One ordinary camera, processed on this computer. A carried cube's height is estimated from its apparent size and is often 3–7 cm off, more from the front; the hand is only approximate.<br><b>EVERYTHING ELSE HERE IS SYNTHETIC / MOCK.</b> The organisers published no demo video or dataset (the brief asks teams to record their own), so these 30 human demonstration clips are rendered synthetically, with ground truth for scoring. The robot side is the CODE RED kinematic sim plus the <b>GR00T-N1.6-like mock</b> policy. This is not Isaac Sim and not real GR00T fine-tuning. "Post-training" fits a small next-cube model. Numbers here are not PS-02 results. Robot model: Unitree G1 URDF and meshes, BSD-3-Clause, © Unitree Robotics (assets/g1/LICENSE).</div>
+  <div class="notice"><b>LIVE CAMERA AND RECORDINGS ARE REAL 2D → 3D.</b> Click the four corners of something flat of known size on the table (an A4 sheet, or one of the paper zones) and keep the camera still, looking down at the table at 30° or more. One ordinary camera, processed on this computer. A carried cube's height is estimated from its apparent size and the hand's, and is often 3–5 cm off, sometimes over 10, more from the front; so is the hand.<br><b>EVERYTHING ELSE HERE IS SYNTHETIC / MOCK.</b> The organisers published no demo video or dataset (the brief asks teams to record their own), so these 30 human demonstration clips are rendered synthetically, with ground truth for scoring. The robot side is the CODE RED kinematic sim plus the <b>GR00T-N1.6-like mock</b> policy. This is not Isaac Sim and not real GR00T fine-tuning. "Post-training" fits a small next-cube model. Numbers here are not PS-02 results. Robot model: Unitree G1 URDF and meshes, BSD-3-Clause, © Unitree Robotics (assets/g1/LICENSE).</div>
   <div class="steps"><span>01 capture</span><span>02 calibrate (fiducials)</span><span>03 2D→3D lift + cube-first segmentation</span><span>04 IK retarget</span><span>05 four gates</span><span>06 package (LeRobot-v2 style)</span><span>07 mock post-train</span><span>08 matched evaluation</span><span>09 fake GR00T execution</span></div>
 
   <div class="grid2">
@@ -62,8 +62,13 @@ pre{font:12px monospace;white-space:pre-wrap;color:var(--muted);margin:6px 0 0}
       <pre id="liveLog" role="log" aria-label="Picks and placements" tabindex="0" hidden style="max-height:130px;overflow:auto"></pre>
     </section>
     <section class="card">
-      <h2>02–03 · 2D → 3D reconstruction (camera, lift rays, tracks · white = ground truth)</h2>
+      <h2>02–03 · 2D → 3D reconstruction (camera, lift rays, tracks · synthetic clips: solid white outline = ground truth)</h2>
       <div class="row"><button id="record">Record 2D→3D side-by-side (WebM)</button><span class="mono" id="reconInfo"></span></div>
+      <div class="row" id="reconLive" hidden>
+        <label><input id="overVideo" type="checkbox"> See it from the video's camera, over the video</label>
+        <button id="exportTrio" disabled title="Plays a finished recording again and saves the three side by side">Export video + 3D + robot (WebM)</button>
+        <span style="color:var(--muted);font-size:12px">Solid: seen. Faint with a dashed outline, grey dashed path: hidden, position guessed. The hand's distance is always an estimate.</span>
+      </div>
       <div id="recon3d" class="v3d"></div>
     </section>
   </div>
@@ -129,8 +134,10 @@ pre{font:12px monospace;white-space:pre-wrap;color:var(--muted);margin:6px 0 0}
 <script src="core/live-episode.js"></script>
 <script src="assets/g1/g1-model.js"></script>
 <script src="core/g1.js"></script>
+<script src="core/hand-physics.js"></script>
 <script src="ui/viewer.js"></script>
 <script src="ui/recon-view.js"></script>
 <script src="ui/pipeline.js"></script>
+<script src="ui/nav.js"></script>
 </body>
 </html>

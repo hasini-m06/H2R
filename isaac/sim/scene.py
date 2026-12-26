@@ -18,7 +18,7 @@ if DEMO_LAYOUTS.is_file():
 
 def pick_ranks(seed):
     """Position of red, blue, yellow in the seed's pick order (red, blue, yellow when it has none)."""
-    order = WEB["layouts"][str(seed)].get("pick_order", ("red", "blue", "yellow"))
+    order = WEB["layouts"][str(seed)].get("pick_order") or ("red", "blue", "yellow")
     return [order.index(c) for c in ("red", "blue", "yellow")]
 
 

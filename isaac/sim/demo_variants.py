@@ -21,9 +21,11 @@ def jitter(cubes, seed):
 
 def with_variants(demo):
     """{seed: layout} of the originals -> the originals (now with lineage) plus their variants."""
-    seeds = sorted(demo, key=int)
-    out = {s: {**demo[s], "lineage": {"source_seed": int(s), "clip_id": demo[s].get("clip_id"), "jittered": False}}
+    seeds = sorted((s for s in demo if not demo[s].get("judge")), key=int)
+    out = {s: {**demo[s], "lineage": {"source_seed": int(s), "clip_id": demo[s].get("clip_id"), "jittered": False,
+                                    "held_out": s in seeds[-HELD_OUT:]}}
            for s in seeds}
+    out.update({s: v for s, v in demo.items() if v.get("judge")})  # a judge's layout: no clip behind it, no variants
     for base, clips, count in ((21000, seeds[:-HELD_OUT], 28), (22000, seeds[-HELD_OUT:], 7)):
         for v in range(count):
             for i, source in enumerate(clips):

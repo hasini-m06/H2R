@@ -30,7 +30,11 @@ canvas#obs2d{width:100%;background:#0b100f;border-radius:4px}
 table{width:100%;border-collapse:collapse;font:12px monospace}th,td{text-align:left;padding:5px 7px;border-bottom:1px solid var(--line)}
 tbody tr{cursor:pointer}tbody tr:hover{background:var(--panel2)}tr.fail td{color:var(--red)}
 .tablewrap{max-height:340px;overflow:auto}
+.hint{color:var(--muted);font-size:12px;margin:6px 0}code{font-size:11px;overflow-wrap:anywhere;user-select:all}
+#layout-errors{color:var(--red);font-size:12px;margin:0;padding-left:18px}#layout-cubes input{width:84px}#layout-cubes label{width:48px}#layout-bins label{width:100%}
 footer{margin-top:16px;color:var(--muted);font-size:12px}
+/* the 3D view stays on screen while the controls beside it are used */
+@media (min-width:1001px){.grid>section{align-self:start;position:sticky;top:10px}}
 @media (max-width:1000px){.grid,.sub{grid-template-columns:1fr}}
 </style>
 </head>
@@ -53,6 +57,19 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
 
     <aside>
       <div class="card">
+        <h2>Scoreboard · this episode</h2>
+        <div class="row"><span class="pill">SCRIPTED - Studio mock policy</span><span class="mono" id="m-layout"></span></div>
+        <div class="metrics">
+          <div class="metric"><label>cubes sorted</label><b id="m-placed">—</b></div>
+          <div class="metric"><label>time (sim)</label><b id="m-time">—</b></div>
+          <div class="metric"><label>drops</label><b id="m-drops">—</b></div>
+          <div class="metric"><label>retries</label><b id="m-retries">—</b></div>
+          <div class="metric"><label>falls</label><b>N/A (fixed base)</b></div>
+          <div class="metric"><label>policy calls · latency</label><b><span id="m-calls">—</span> · <span id="m-lat">—</span></b></div>
+        </div>
+        <div class="mono" id="labels" role="status" style="margin-top:8px"></div>
+      </div>
+      <div class="card" style="margin-top:14px">
         <h2>Episode</h2>
         <textarea id="instruction" aria-label="Language instruction"></textarea>
         <div class="row" style="margin-top:8px">
@@ -65,18 +82,29 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
           <select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
         </div>
         <div class="row"><button id="record">Record episode (WebM)</button></div>
-        <div class="row"><button id="bump" disabled>Bump the grasp</button><button id="throwBack" disabled>Throw a sorted cube back</button></div>
-        <div class="mono">Drag any free cube in the 3D view to move it</div>
         <div class="mono">plan (from language): <span id="plan">—</span></div>
       </div>
       <div class="card" style="margin-top:14px">
-        <h2>Live</h2>
-        <div class="metrics">
-          <div class="metric"><label>sim time</label><b id="m-time">—</b></div>
-          <div class="metric"><label>placed</label><b id="m-placed">—</b></div>
-          <div class="metric"><label>policy calls</label><b id="m-calls">—</b></div>
-          <div class="metric"><label>last latency</label><b id="m-lat">—</b></div>
+        <h2>Robustness · disturb it</h2>
+        <div class="row"><button id="bump" disabled>Bump the grasp</button><button id="throwBack" disabled>Throw a sorted cube back</button><button id="move" disabled>Move a cube</button></div>
+        <div class="mono" style="margin-bottom:8px">or drag any free cube in the 3D view</div>
+        <div class="row"><label for="light">lighting</label><input id="light" type="range" min="0.3" max="2" step="0.05" value="1"><span class="mono" id="light-val"></span></div>
+        <div class="row"><label for="shade">cube shade</label><input id="shade" type="range" min="0.5" max="1.4" step="0.05" value="1"><span class="mono" id="shade-val"></span></div>
+        <div class="row"><label for="table">table colour</label><input id="table" type="color" value="#6b5a45" style="width:56px;padding:2px"><button id="reset">Reset</button></div>
+        <p class="hint">Lighting and colours are visual only here: the mock policy reads simulated state, not pixels. Cubes stay red, blue and yellow. Same settings in Isaac:</p>
+        <code id="flags"></code>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h2>Judge picks the layout</h2>
+        <div class="row"><button id="layout-edit">Edit layout</button><button id="layout-apply" disabled>Apply to episode</button><button id="layout-export" disabled>Export judge_layout.json</button></div>
+        <div id="layout-fields" hidden>
+          <p class="hint">Drag the cubes (or type x, z in metres) inside the white zone: x −0.18 to 0.18 (+ is the robot's left), z 0.19 to 0.26, cubes 0.09 apart.</p>
+          <div id="layout-cubes"></div>
+          <div class="row" id="layout-bins"><label>bins, x = −0.16 · 0 · 0.16</label></div>
         </div>
+        <ul id="layout-errors" role="alert"></ul>
+        <p class="hint">Run the exported file in Isaac (<code>$PY</code> as in isaac/demo.sh). As shown this runs the <b>scripted</b> planner; add <code>--groot 127.0.0.1:5555</code> for the model:</p>
+        <code id="command"></code>
       </div>
       <div class="card" style="margin-top:14px"><h2>SkillEvents</h2><div id="log"></div></div>
     </aside>
@@ -113,6 +141,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
   <footer>Contract: <code>Observation2D → Pose3D → SkillEvents → Action43D → EpisodeResult</code>. Tests: <code>node --test</code> in this folder.</footer>
 </main>
 <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+<script src="core/run-record.js"></script>
 <script src="core/physics.js"></script>
 <script src="core/physics-grasp.js"></script>
 <script src="core/world.js"></script>
@@ -120,9 +149,12 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
 <script src="core/fake-groot.js"></script>
 <script src="core/runner.js"></script>
 <script src="core/interact.js"></script>
+<script src="core/layout.js"></script>
 <script src="assets/g1/g1-model.js"></script>
 <script src="core/g1.js"></script>
+<script src="core/hand-physics.js"></script>
 <script src="ui/viewer.js"></script>
 <script src="ui/app.js"></script>
+<script src="ui/nav.js"></script>
 </body>
 </html>

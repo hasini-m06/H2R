@@ -3,6 +3,7 @@
 // Contract: Observation2D -> Pose3D -> SkillEvents -> Action43D -> EpisodeResult
 (function () {
   const CR = (globalThis.CR = globalThis.CR || {});
+  if (typeof module !== 'undefined' && !CR.handPhysics) require('./hand-physics.js'); // browser pages load it by <script>
   const W = () => CR.world, RB = () => CR.robot, G = () => CR.groot;
 
   const VERSION = 'code-red-sim/1.0.0';
@@ -13,12 +14,12 @@
     calibrationBias: 0.005, // per-episode camera extrinsic error, metres (std)
     policyResidual: 0.004, // mock "model error" on arm joints, radians (std)
     graspTol: 0.022, // gripper centre must be this close to the cube centre to attach
-    maxTime: 30, // seconds of sim time
+    maxTime: 40, // seconds of sim time
   };
   // The cube must sit between the fingers to be gripped: closer than this horizontally and vertically (m) to the
   // grasp point. Fingers span ~5 cm, so 1.6 cm of slack each way leaves the cube clear of both; a 3 cm miss pinches air.
   const CLOSED = 0.8; // finger closure at which the fingers have met the cube
-  const ALIGN = { xz: 0.016, y: 0.008 }; // y: no higher than the 8 mm cube-top-to-palm clearance, so a grasped cube never starts inside the palm box
+  const ALIGN = { xz: 0.016, y: 0.008 }; // y: the cube top stays clear of the palm
   const HAND_NOISE = 1; // the hand grasp point is detected like a cube: same camera, same noise model
   const CAMERA = { x: 0, y: 1.21, z: 0.05, tilt: 1.13, f: 420, cx: 320, cy: 240 }; // G1 head camera; tilt: radians looking down from +z
 
@@ -47,10 +48,10 @@
     const opts = { ...DEFAULTS, ...options };
     const perception = W().rng((seed ^ 0xa5a5a5) >>> 0); // separate streams: world / perception / policy
     const bias = { x: perception.gauss() * opts.calibrationBias, z: perception.gauss() * opts.calibrationBias };
+    const robot = RB().makeRobot();
     return {
-      seed, opts, bias, perception,
+      seed, opts, bias, perception, robot, body: CR.handPhysics.create(robot),
       world: applyLayout(W().makeWorld(seed), opts.layout),
-      robot: RB().makeRobot(),
       policy: opts.policy || G().createPolicy({ seed: (seed ^ 0x5bd1e995) >>> 0, residual: opts.policyResidual, theta: opts.theta || null }),
       rows: [], scene: [],
       plan: G().parseInstruction(opts.instruction),
@@ -113,14 +114,16 @@
 
   const offsetFrom = (c, ee) => ({ x: c.pos.x - ee.x, y: c.pos.y - ee.y, z: c.pos.z - ee.z });
 
-  // Closing fingers only take a cube that is between them (ALIGN) and within graspTol; otherwise the grasp is a miss.
+  // Closing fingers only take a cube within graspTol that is centred between them (ALIGN) or that they touch from both
+  // sides; otherwise the grasp is a miss.
   function tryAttach(ep, arm, ee) {
     let best = null, bestD = ep.opts.graspTol, nearest = null;
     for (const c of ep.world.cubes) {
       if (c.heldBy) continue;
       const o = offsetFrom(c, ee), d = Math.hypot(o.x, o.y, o.z);
       if (!nearest || d < nearest.d) nearest = { d, xz: Math.hypot(o.x, o.z), y: o.y };
-      if (d < bestD && Math.hypot(o.x, o.z) < ALIGN.xz && Math.abs(o.y) < ALIGN.y) [best, bestD] = [c, d];
+      const centred = Math.hypot(o.x, o.z) < ALIGN.xz && Math.abs(o.y) < ALIGN.y;
+      if (d < bestD && (centred || CR.handPhysics.grips(ep.body, arm, c))) [best, bestD] = [c, d];
     }
     if (!best) return log(ep, 'miss', null, arm, nearest ? { xz: +nearest.xz.toFixed(4), y: +nearest.y.toFixed(4) } : {});
     best.heldBy = arm;
@@ -136,14 +139,12 @@
 
   const back = (p, v, dt) => ({ x: p.x - v[0] * dt, y: p.y - v[1] * dt, z: p.z - v[2] * dt }); // where p was one step ago
 
-  // Tell physics where each hand is (palm collider) and where it holds its cube: both as the position at the start
-  // of the step plus a velocity, so the substeps follow the hand smoothly.
+  // Tell physics where each hand holds its cube: the position at the start of the step plus a velocity, so the substeps follow the hand smoothly.
   function driveGrips(ep, motion, dt) {
     for (const c of robotHeld(ep)) {
       const { pos, vel } = motion[c.heldBy], o = c.grip.offset;
       c.grip = { ...c.grip, vel, strength: ep.robot.grip[c.heldBy], target: back({ x: pos.x + o.x, y: pos.y + o.y, z: pos.z + o.z }, vel, dt) };
     }
-    ep.world.hands = RB().ARMS.map((arm) => ({ arm, pos: back(motion[arm].pos, motion[arm].vel, dt), vel: motion[arm].vel }));
   }
 
   // After physics: a cube that the capped grip force could not keep up with has slipped out of the fingers.
@@ -197,10 +198,10 @@
 
   // Action chunks are 20 Hz waypoints; the controller blends linearly to each one over its `hold` sim steps (a
   // held setpoint would hand the servo a velocity jerk every 50 ms). The first waypoint is reached from the current state.
-  function interpolate(rows, hold) {
+  function interpolate(rows, hold, from) {
     const out = [];
     rows.forEach((row, k) => {
-      const prev = k ? rows[k - 1] : row;
+      const prev = k ? rows[k - 1] : from;
       for (let i = 1; i <= hold; i++) out.push({ waypoint: row, setpoint: row.map((v, j) => prev[j] + ((v - prev[j]) * i) / hold) });
     });
     return out;
@@ -216,7 +217,7 @@
       ep.lastCall = res;
       ep.policyCalls += 1;
       ep.latencies.push(res.meta.latencyMs);
-      ep.queue = interpolate(res.action.slice(0, G().EXEC_STEPS), hold);
+      ep.queue = interpolate(res.action.slice(0, G().EXEC_STEPS), hold, RB().toAction43(ep.robot.q, ep.robot.grip));
     }
     const { waypoint, setpoint } = ep.queue.shift();
     if (ep.opts.record && ep.world.step % hold === 0) recordRow(ep, waypoint); // the dataset keeps the policy's own 20 Hz action
@@ -226,6 +227,7 @@
     const dt = 1 / W().SIM_HZ;
     const before = Object.fromEntries(RB().ARMS.map((arm) => [arm, RB().fk(arm, ep.robot.q[arm]).ee]));
     RB().stepRobot(ep.robot, dt);
+    CR.handPhysics.step(ep.body, ep.world, ep.robot, before, ep.armHint, dt);
     const motion = handMotion(ep, before, dt);
     updateGrasp(ep, motion);
     driveGrips(ep, motion, dt);
@@ -292,7 +294,7 @@
   function manifest(batch, seedBase, options = {}) {
     return {
       schema: 'code-red/sim-manifest@1', version: VERSION, generatedAt: new Date().toISOString(),
-      simulator: 'CODE RED kinematic table-top sim (browser/Node). Not Isaac Sim, not a physics engine.',
+      simulator: 'CODE RED table-top sim with its own small contact solver (browser/Node). Not Isaac Sim.',
       policy: G().MODEL_CARD, contract: 'Observation2D -> Pose3D -> SkillEvents -> Action43D -> EpisodeResult',
       action43Layout: RB().LAYOUT, seedBase, settings: { ...DEFAULTS, ...options },
       summary: batch.summary, episodes: batch.episodes,

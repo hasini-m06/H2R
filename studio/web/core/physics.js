@@ -2,8 +2,8 @@
 // under gravity, with sequential-impulse contacts (Coulomb friction, restitution, accumulated impulses)
 // against the floor, the table, every bin wall and floor, and the other cubes. A uniform cube's inertia is
 // the same about every axis, so the solver needs no inertia tensor. A cube held by the user is kinematic; a cube
-// held by a robot hand is a dynamic body on a friction-limited spring (core/physics-grasp.js), and each hand also
-// has a kinematic palm collider that pushes free cubes. Calm cubes go to sleep until something hits them.
+// held by a robot hand is a dynamic body on a friction-limited spring (core/physics-grasp.js), and the arms and
+// fingers are moving spheres (core/hand-physics.js) that push free cubes. Calm cubes go to sleep until something hits them.
 // Classic script: globalThis.CR in the browser, module.exports in Node. Deterministic: plain float maths.
 (function () {
   const CR = (globalThis.CR = globalThis.CR || {});
@@ -15,7 +15,7 @@
   const DAMP_LIN = 0.05, DAMP_ANG = 0.3; // per second (air drag and contact rolling losses)
   const SLEEP_V = 0.02, SLEEP_W = 0.25, SLEEP_STEPS = 15; // calm for 0.25 s at 60 Hz -> resting
   const EDGE_STEP = 0.01; // spacing of sample points along static top edges (m)
-  const HAND_WAKE = 0.003; // m: a sleeping (flat, so at most half*sqrt2 wide) cube wakes once a palm is this close to touching it
+  const HAND_WAKE = 0.003; // m: a sleeping cube wakes once a hand is this close to touching it
   const REACH = 1.75; // broadphase margin, in cube half-sizes (covers the half-diagonal, sqrt(3))
 
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -42,11 +42,11 @@
   }
 
   // Static box plus sample points along its top edges (so a cube can land on a thin bin rim).
-  function boxWithEdges(c, h) {
+  function boxWithEdges(c, h, bin = false) {
     const pts = [], top = c[1] + h[1];
     for (const s of [-1, 1]) for (let z = -h[2]; z <= h[2] + 1e-9; z += EDGE_STEP) pts.push([c[0] + s * h[0], top, c[2] + z]);
     for (const s of [-1, 1]) for (let x = -h[0]; x <= h[0] + 1e-9; x += EDGE_STEP) pts.push([c[0] + x, top, c[2] + s * h[2]]);
-    return { c, h, edges: pts };
+    return { c, h, edges: pts, bin };
   }
 
   // Static scene as axis-aligned boxes: floor, table top, and each bin's floor and four walls.
@@ -57,10 +57,10 @@
     boxes.push(boxWithEdges([(T.minX + T.maxX) / 2, T.top - 0.02, (T.minZ + T.maxZ) / 2], [(T.maxX - T.minX) / 2, 0.02, (T.maxZ - T.minZ) / 2]));
     for (const bin of world.bins) {
       const y = T.top + B.height / 2, off = B.inner + B.wall / 2;
-      boxes.push(boxWithEdges([bin.x, T.top + B.floor / 2, bin.z], [outer, B.floor / 2, outer]));
+      boxes.push(boxWithEdges([bin.x, T.top + B.floor / 2, bin.z], [outer, B.floor / 2, outer], true));
       for (const s of [-1, 1]) {
-        boxes.push(boxWithEdges([bin.x + s * off, y, bin.z], [B.wall / 2, B.height / 2, outer]));
-        boxes.push(boxWithEdges([bin.x, y, bin.z + s * off], [outer, B.height / 2, B.wall / 2]));
+        boxes.push(boxWithEdges([bin.x + s * off, y, bin.z], [B.wall / 2, B.height / 2, outer], true));
+        boxes.push(boxWithEdges([bin.x, y, bin.z + s * off], [outer, B.height / 2, B.wall / 2], true));
       }
     }
     return (world.statics = boxes);
@@ -77,6 +77,14 @@
     return best;
   }
 
+  // Gap between a sphere and a cube (negative = overlap) and the direction from the cube to the sphere.
+  function sphereCube(p, r, c, half) {
+    const l = unrotate(c.rot, [p[0] - c.pos.x, p[1] - c.pos.y, p[2] - c.pos.z]), hit = inside(l, [half, half, half]);
+    if (hit) return { gap: -hit.pen - r, n: rotate(c.rot, unit(hit.axis, hit.sign)) };
+    const d = l.map((v) => v - Math.max(-half, Math.min(half, v))), m = len(d);
+    return { gap: m - r, n: rotate(c.rot, scale(d, 1 / (m || 1))) };
+  }
+
   const kinematic = (c) => !!c.heldBy && !c.grip; // user-held; a gripped cube is dynamic
   const body = (c) => ({ c, x: [c.pos.x, c.pos.y, c.pos.z], dyn: !kinematic(c) && !c.resting });
   const invMass = (b) => (b && b.dyn ? 1 / MASS : 0);
@@ -89,13 +97,23 @@
     for (let k = 0; k < 3; k++) if (Math.abs(a.x[k] - box.c[k]) > box.h[k] + half * REACH) return;
     for (const s of samples) {
       const p = add(a.x, rotate(a.c.rot, s)), hit = inside(sub(p, box.c), box.h);
-      if (hit) out.push({ a, b: null, p, n: unit(hit.axis, hit.sign), pen: hit.pen, kv: box.v });
+      if (hit) out.push({ a, b: null, p, n: unit(hit.axis, hit.sign), pen: hit.pen });
     }
-    for (const edge of box.edges) {
-      const p = box.rel ? add(box.c, edge) : edge; // a moving box keeps its sample points relative to its centre
+    for (const p of box.edges) {
       if (!near(p, a.x, half * REACH)) continue;
       const hit = inside(unrotate(a.c.rot, sub(p, a.x)), [half, half, half]);
-      if (hit) out.push({ a, b: null, p, n: scale(rotate(a.c.rot, unit(hit.axis, hit.sign)), -1), pen: hit.pen, kv: box.v });
+      if (hit) out.push({ a, b: null, p, n: scale(rotate(a.c.rot, unit(hit.axis, hit.sign)), -1), pen: hit.pen });
+    }
+  }
+
+  // The spheres of a hand push a cube it does not hold (and has not just let go).
+  function cubeVsHand(a, hand, half, elapsed, out) {
+    if (a.c.heldBy === hand.arm || a.c.leaving === hand.arm) return;
+    for (const { p, r, v, push } of hand.spheres) {
+      const at = add(p, scale(v, elapsed));
+      if (!within(at, a.x, half * REACH + r)) continue;
+      const { gap, n } = sphereCube(at, r, a.c, half);
+      if (gap < 0) out.push({ a, b: null, p: sub(at, scale(n, r)), n: scale(n, -1), pen: -gap, kv: push });
     }
   }
 
@@ -114,7 +132,7 @@
     ct.rb = b ? sub(p, b.x) : [0, 0, 0];
     ct.ia = [invMass(a), invInertia(a, half)];
     ct.ib = [invMass(b), invInertia(b, half)];
-    ct.kv = ct.kv || [0, 0, 0]; // velocity of a moving kinematic box (a hand); static boxes have none
+    ct.kv = ct.kv || [0, 0, 0]; // velocity of a hand's sphere; static boxes have none
     const vn = dot(relVel(ct), n);
     const bounce = vn < -BOUNCE_MIN ? -RESTITUTION * vn : 0;
     ct.target = Math.max(bounce, Math.min(MAX_PUSH, (PUSH / dt) * Math.max(ct.pen - SLOP, 0)));
@@ -158,9 +176,11 @@
     ct.jt = jt;
   }
 
-  function contacts(bodies, boxes, half, samples) {
+  function contacts(bodies, boxes, hands, half, samples, elapsed) {
     const out = [];
-    for (const a of bodies) if (a.dyn) for (const box of boxes) if (!box.arm || a.c.heldBy !== box.arm) cubeVsStatic(a, box, half, samples, out);
+    // hands first: the solver's last word goes to the table and walls, so a hand cannot press a cube through them
+    for (const a of bodies) if (a.dyn) for (const hand of hands) cubeVsHand(a, hand, half, elapsed, out);
+    for (const a of bodies) if (a.dyn) for (const box of boxes) cubeVsStatic(a, box, half, samples, out);
     for (let i = 0; i < bodies.length; i++) for (let j = 0; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
       if (i === j || !a.dyn || (b.dyn && j < i)) continue; // each dynamic pair once; both directions below
@@ -173,10 +193,13 @@
   // A sleeping cube wakes when a moving or held cube, or a hand, comes within touching distance. A neighbour that is only
   // settling does not count: two cubes side by side would take turns waking each other and never come to rest.
   const moving = (c) => len(c.vel) >= SLEEP_V || len(c.spin) >= SLEEP_W;
-  function wakeTouched(bodies, hands, half) {
+  function wakeTouched(bodies, hands, half, elapsed) {
     for (const a of bodies) {
       if (a.dyn || a.c.heldBy) continue;
-      const nearHand = hands.some((hb) => [0, 1, 2].every((k) => Math.abs(a.x[k] - hb.c[k]) < (k === 1 ? half : half * Math.SQRT2) + hb.h[k] + HAND_WAKE));
+      const nearHand = hands.some((hand) => a.c.leaving !== hand.arm && hand.spheres.some(({ p, r, v }) => {
+        const at = add(p, scale(v, elapsed));
+        return within(at, a.x, half * REACH + r + HAND_WAKE) && sphereCube(at, r, a.c, half).gap < HAND_WAKE;
+      }));
       if (nearHand || bodies.some((b) => b !== a && (b.c.heldBy || (b.dyn && moving(b.c))) && within(a.x, b.x, half * 2 * REACH))) {
         a.c.resting = false;
         a.c.calm = 0;
@@ -221,17 +244,18 @@
   let sampleCache = null;
 
   // Advance every cube by one fixed step dt. A user-held cube must already be placed (with vel) by the caller.
-  // A robot-held cube carries c.grip (see physics-grasp.js); world.hands = [{arm, pos, vel}] are the palm colliders.
+  // A robot-held cube carries c.grip (see physics-grasp.js); world.hands = [{arm, spheres: [{p, r, v, push}]}] are
+  // the solid arms (hand-physics.js): sphere centres at the start of the step, radius, velocity, and the velocity a contact passes on.
   function step(world, dt) {
-    const half = CR.world.CUBE / 2, samples = (sampleCache = sampleCache && sampleCache.half === half ? sampleCache : { half, pts: cubeSamples(half) }).pts, h = dt / SUBSTEPS, g = CR.world.GRAVITY, G = CR.grasp, boxes = statics(world);
+    const half = CR.world.CUBE / 2, samples = (sampleCache = sampleCache && sampleCache.half === half ? sampleCache : { half, pts: cubeSamples(half) }).pts, h = dt / SUBSTEPS, g = CR.world.GRAVITY, G = CR.grasp, boxes = statics(world), hands = world.hands || [];
     for (const c of world.cubes) ensureBody(c);
     for (let s = 0; s < SUBSTEPS; s++) {
-      const bodies = world.cubes.map(body), hands = G.handBoxes(world.hands, (s + 1) * h);
-      wakeTouched(bodies, hands, half);
+      const bodies = world.cubes.map(body), elapsed = (s + 1) * h;
+      wakeTouched(bodies, hands, half, elapsed);
       if (!bodies.some((b) => b.dyn)) break;
       for (const a of bodies) if (a.dyn) a.c.vel = add(a.c.vel, [0, -g * h, 0]);
-      for (const a of bodies) if (a.dyn && a.c.grip) G.applyGrip(a, h, (s + 1) * h);
-      const cts = contacts(bodies, hands.length ? boxes.concat(hands) : boxes, half, samples);
+      for (const a of bodies) if (a.dyn && a.c.grip) G.applyGrip(a, h, elapsed);
+      const cts = contacts(bodies, boxes, hands, half, samples, elapsed);
       for (const ct of cts) prepare(ct, half, h);
       for (let it = 0; it < ITERS; it++) for (const ct of cts) solveContact(ct);
       for (const a of bodies) if (a.dyn) integrate(a, h);
@@ -240,7 +264,7 @@
   }
 
   const math = { add, sub, scale, cross, len };
-  CR.physics = { step, ensureBody, MASS, FRICTION, RESTITUTION, EDGE_STEP, math };
+  CR.physics = { step, ensureBody, statics, sphereCube, MASS, FRICTION, RESTITUTION, EDGE_STEP, math };
   if (typeof module !== 'undefined') {
     module.exports = CR;
     require('./physics-grasp.js'); // browser pages load it by <script>, after this file

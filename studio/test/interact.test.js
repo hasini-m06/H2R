@@ -102,3 +102,105 @@ test('same seed + same disturbance schedule gives identical event logs', () => {
   assert.deepEqual(run(), run());
   assert.ok(types({ events: run() }).includes('disturbance:throwBack'));
 });
+
+// Scoreboard: what the robot did, without what the judge did to it.
+const run = (seed, options, disturbAt, disturb) => {
+  const ep = createEpisode(seed, options);
+  let pending = !!disturbAt;
+  for (let i = 0; i < 12000 && !ep.done; i++) {
+    stepEpisode(ep);
+    if (pending && disturbAt(ep)) pending = (disturb(ep), false);
+    CR.interact.score(ep);
+  }
+  return ep;
+};
+const count = (ep, type) => ep.events.filter((e) => e.type === type).length;
+
+test('score: a clean episode sorts every cube with no drops, retries, falls or labels', () => {
+  const s = CR.interact.score(run(SEED));
+  assert.deepEqual([s.sorted, s.total, s.drops, s.retries, s.falls], [3, 3, 0, 0, null]);
+  assert.ok(s.cubes.every((c) => c.label === null));
+});
+
+test('score: a bump the judge made is neither a robot drop nor a retry', () => {
+  const ep = run(SEED, {}, hasGrasp, (e) => CR.interact.bumpGrasp(e));
+  assert.ok(count(ep, 'grasp') > 3, 're-grasped');
+  const s = CR.interact.score(ep);
+  assert.deepEqual([s.drops, s.retries], [0, count(ep, 'miss')]);
+});
+
+test('score: drops after throwBack and drag are the judge\'s', () => {
+  const ep = createEpisode(SEED);
+  finish(ep);
+  CR.interact.throwBack(ep);
+  finish(ep);
+  const dragged = dragScenario().ep;
+  for (const e of [ep, dragged]) {
+    assert.ok(count(e, 'drop') > 0, 'the settle logged a drop');
+    assert.equal(CR.interact.score(e).drops, 0);
+  }
+});
+
+test('score: the robot\'s own slip is a drop, and unsorted it is labelled "dropped"', () => {
+  const ep = createEpisode(SEED);
+  stepUntil(ep, (e) => e.events.some((v) => v.type === 'lift'));
+  const cube = ep.world.cubes.find((c) => c.heldBy);
+  CR.grasp.letGo(cube); // what checkSlip does, forced
+  ep.pendingRelease.add(cube);
+  ep.events.push({ t: 0, type: 'slip', color: cube.color });
+  CR.interact.score(ep);
+  ep.queue = [];
+  cube.resting = true;
+  ep.pendingRelease.delete(cube);
+  ep.events.push({ t: 0, type: 'drop', color: cube.color });
+  ep.done = true;
+  const s = CR.interact.score(ep);
+  assert.equal(s.drops, 1);
+  assert.equal(s.cubes.find((c) => c.color === cube.color).label, 'dropped');
+});
+
+test('score: labels name the missed, wrong-bin and unfinished cubes, and clear when the episode reopens', () => {
+  const missed = run(SEED, { graspTol: 0, maxTime: 8 });
+  const target = missed.lastCall.meta.task.color, s = CR.interact.score(missed);
+  assert.equal(s.retries, count(missed, 'miss') - 1);
+  assert.deepEqual(s.cubes.map((c) => c.label), missed.plan.map((c) => (c === target ? 'missed grip' : 'unfinished')));
+  const ep = createEpisode(SEED);
+  const cube = ep.world.cubes[0], other = ep.world.bins.find((b) => b.color !== cube.color);
+  cube.pos = { x: other.x, y: CR.world.TABLE.top + 0.033, z: other.z };
+  ep.events.push({ t: 0, type: 'release', color: cube.color }, { t: 0, type: 'drop', color: cube.color });
+  ep.done = true;
+  const wrong = CR.interact.score(ep);
+  assert.equal(wrong.drops, 0, 'wrong bin is not a drop');
+  assert.equal(wrong.cubes.find((c) => c.color === cube.color).label, 'wrong bin');
+  ep.done = false;
+  assert.ok(CR.interact.score(ep).cubes.every((c) => c.label === null));
+  const { LABELS } = require('../web/core/run-record.js').runRecord;
+  for (const l of ['missed grip', 'wrong bin', 'unfinished', 'dropped']) assert.ok(LABELS.includes(l));
+});
+
+test('nudgeCube moves a free cube, the same way for the same seed, and the robot still finishes', () => {
+  const go = () => {
+    const ep = createEpisode(SEED);
+    const before = ep.world.cubes.map((c) => ({ ...c.pos }));
+    assert.equal(CR.interact.nudgeCube(ep), true);
+    const moved = ep.world.cubes.filter((c, i) => Math.hypot(c.pos.x - before[i].x, c.pos.z - before[i].z) > 0.001);
+    assert.equal(moved.length, 1);
+    finish(ep);
+    return ep;
+  };
+  const ep = go();
+  assert.equal(ep.success, true, String(ep.failure));
+  assert.equal(CR.interact.score(ep).drops, 0);
+  assert.deepEqual(go().events, ep.events);
+});
+
+test('score: a cube the judge puts into its own bin is marked as the judge\'s, not the robot\'s', () => {
+  const ep = createEpisode(SEED);
+  const color = ep.plan[2], bin = CR.world.binFor(ep.world, color);
+  CR.interact.moveCube(ep, color, bin);
+  CR.interact.dropCube(ep, color);
+  finish(ep);
+  const s = CR.interact.score(ep);
+  assert.equal(ep.success, true, String(ep.failure));
+  assert.deepEqual(s.cubes.map((c) => c.byJudge), [false, false, true]);
+});

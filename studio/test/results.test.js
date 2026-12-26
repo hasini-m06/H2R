@@ -6,7 +6,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { resolveRepo } = require('../app/repo-files.js');
+require('../web/core/run-record.js');
 require('../web/core/results.js');
+const fixture = require('./fixtures/run-record.json');
 const R = globalThis.CR.results;
 
 test('scores are split by run and split; assisted only when the row says so', () => {
@@ -54,19 +56,52 @@ test('only allowlisted repo files are served: no recordings, no traversal, no sy
     fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
     fs.writeFileSync(path.join(repo, f), 'x');
   }
-  let symlinkCreated = true;
-  try {
-    fs.symlinkSync(path.join(repo, 'data/raw/clip.mp4'), path.join(repo, 'data/g1/run1/eval/human/videos/b.mp4'));
-  } catch (error) {
-    if (!['EPERM', 'EACCES', 'ENOSYS'].includes(error.code)) throw error;
-    symlinkCreated = false;
-    t.diagnostic('symlink escape sub-check skipped: this Windows account cannot create symlinks');
-  }
+  fs.symlinkSync(path.join(repo, 'data/raw/clip.mp4'), path.join(repo, 'data/g1/run1/eval/human/videos/b.mp4'));
   assert.ok(resolveRepo(repo, 'data/so101/eval_results.jsonl').file);
-  assert.deepEqual(resolveRepo(repo, 'data/g1/run1/eval/human/videos/').dir, symlinkCreated ? ['a.mp4', 'b.mp4'] : ['a.mp4']);
+  assert.deepEqual(resolveRepo(repo, 'data/g1/run1/eval/human/videos/').dir, ['a.mp4', 'b.mp4']);
   assert.equal(resolveRepo(repo, 'data/so101/loop/rounds.csv').status, 404);
-  for (const bad of ['data/raw/clip.mp4', 'data/raw', '', '/etc/passwd', '../x', 'data/g1/run1/eval/human/videos/../../../../../raw/clip.mp4']) {
+  for (const bad of ['data/raw/clip.mp4', 'data/raw', '', '/etc/passwd', '../x', 'data/g1/run1/eval/human/videos/../../../../../raw/clip.mp4',
+    'data/g1/run1/eval/human/videos/b.mp4']) {
     assert.equal(resolveRepo(repo, bad).status, 403, bad);
   }
-  if (symlinkCreated) assert.equal(resolveRepo(repo, 'data/g1/run1/eval/human/videos/b.mp4').status, 403);
+});
+
+test('judge layouts are not reported as held-out clips', () => {
+  assert.match(R.seedSplit(29999), /held-out/);
+  assert.match(R.seedSplit(30000), /judge/);
+  assert.equal(R.seedSplit(1847), 'new positions (seeds below 20000)');
+  const out = R.g1Scores([{ model: 'human', seed: 22000, success: true }, { model: 'human', seed: 30000, success: false }]);
+  assert.deepEqual(out.map((s) => s.split.split(' (')[0]), ['held-out clips', 'judge layout']);
+});
+
+test('run totals never mix modes, and fake or sample records stay out', () => {
+  const real = { ...fixture, fixture: false };
+  const rows = R.byMode([real, { ...real, mode: 'assisted' }, fixture, { ...real, simulator: 'fake', mode: 'scripted' }]);
+  assert.deepEqual(rows.map((g) => [g.mode, g.total && g.total.runs]), [['model', 1], ['scripted', null], ['assisted', 1]]);
+  assert.doesNotMatch(rows[2].label, /checkpoint/, 'no checkpoint hash for a run that is not proof');
+  assert.equal(R.byMode([real, { ...real, checkpoint: null }]).filter((g) => g.mode === 'model').length, 2);
+});
+
+test('loading runs lists unusable files with why', async () => {
+  const files = { [`${fixture.run_id}.json`]: JSON.stringify(fixture), 'copy.json': JSON.stringify(fixture), 'half.json': '{', 'x.png': '' };
+  const { runs, bad } = await R.loadRuns(async () => Object.keys(files), async (rel) => files[path.basename(rel)]);
+  assert.deepEqual(runs.map((r) => r.run_id), [fixture.run_id]);
+  assert.deepEqual(bad.map((b) => b.name), ['copy.json', 'half.json']);
+});
+
+test('run records and clip previews are served flat; symlinks and nesting are refused', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'cr-runs-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const previews = 'data/processed/video_task/previews';
+  const write = (f) => { fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true }); fs.writeFileSync(path.join(repo, f), 'x'); };
+  ['data/raw/clip.png', 'data/runs/a.json', 'data/runs/a.mp4', 'data/runs/a.png', 'data/runs/a.npz', 'data/runs/sub/b.json', `${previews}/Front_1.png`].forEach(write);
+  fs.symlinkSync(path.join(repo, 'data/raw/clip.png'), path.join(repo, 'data/runs/leak.png'));
+  fs.symlinkSync(path.join(repo, 'data/raw/clip.png'), path.join(repo, previews, 'leak.png'));
+  fs.symlinkSync(os.devNull, path.join(repo, 'data/runs/out.json'));
+  for (const ok of ['data/runs/a.json', 'data/runs/a.mp4', 'data/runs/a.png', `${previews}/Front_1.png`]) assert.ok(resolveRepo(repo, ok).file, ok);
+  assert.ok(resolveRepo(repo, 'data/runs/').dir.includes('a.json'));
+  for (const bad of ['data/runs/a.npz', 'data/runs/sub/b.json', 'data/runs/sub', 'data/runs/leak.png', 'data/runs/out.json',
+    `${previews}/leak.png`, `${previews}/`, 'data/runs/../raw/clip.png', 'data/raw/clip.png']) {
+    assert.equal(resolveRepo(repo, bad).status, 403, bad);
+  }
 });

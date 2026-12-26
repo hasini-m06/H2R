@@ -16,7 +16,14 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 FPS, HORIZON, DIM = 20, 16, 42
-SLICES = {"left_wrist_eef_9d": (0, 9), "right_wrist_eef_9d": (9, 18), "hands": (18, 42)}
+# columns of the 42-D rows (pack42). The model predicts only what varies: with all 42, the 6 wrist-position numbers were a
+# seventh of the loss and stayed 4 cm wrong while the loss looked low. compact/expand below restore the rest.
+STATE_SLICES = {"left_wrist_pos": (0, 3), "left_wrist_rot": (3, 9), "right_wrist_pos": (9, 12),
+                "right_wrist_rot": (12, 18), "hands": (18, 42)}
+ACTION_SLICES = {"left_wrist_pos": (0, 3), "right_wrist_pos": (9, 12), "left_grip": (18, 19), "right_grip": (23, 24)}
+LEFT_HAND = [0, 1, 2, 3, 4, 10, 11, 12, 13, 14, 20, 22]  # same as sim/common.py L_HAND
+FIXED_QUAT = np.array((0.0, 0.0, 0.5 ** 0.5, 0.5 ** 0.5))  # both wrists, always (sim/common.py QUAT)
+CLOSED_HANDS = np.array([1.309] * 4 + [0.978] + [1.309] * 4 + [0.978] + ([1.4926] * 4 + [0.385]) * 2 + [0.7024] * 2 + [1.0536] * 2)  # 24 joints of two shut hands: 0.8 of each range
 VIDEO_KEY = "observation.images.ego_view"
 
 
@@ -40,6 +47,22 @@ def unpack42(a42):
         m = np.stack([r1, r2, np.cross(r1, r2)], axis=1)
         out += [a[:, i:i + 3], Rotation.from_matrix(m).as_quat()]
     return np.hstack(out + [a[:, 18:]]).astype(np.float32)
+
+
+def expand_action(left, right, left_grip, right_grip):
+    """Model output (wrist xyz (T,3) x2, one grip joint per hand (T,1)) -> (T,38) sim action."""
+    grips = {0: left_grip, 5: right_grip}
+    share = np.empty((len(left), 24))
+    share[:] = np.clip(grips[5] / CLOSED_HANDS[5], 0, 1)
+    share[:, LEFT_HAND] = np.clip(grips[0] / CLOSED_HANDS[0], 0, 1)
+    quat = np.tile(FIXED_QUAT, (len(left), 1))
+    return np.hstack([left, quat, right, quat, share * CLOSED_HANDS]).astype(np.float32)
+
+
+def expandable(a38, atol=2e-3):
+    """Can expand_action reproduce these recorded actions? If not, the model could not express them."""
+    a = np.asarray(a38)
+    return np.allclose(expand_action(a[:, :3], a[:, 7:10], a[:, 14:15], a[:, 19:20]), a, atol=atol)
 
 
 def jsonl(path):
@@ -135,10 +158,10 @@ def check_dataset(root, errors):
         f = info["features"].get(col, {})
         if "float" not in f.get("dtype", "") or f.get("shape") != [DIM]:
             errors.append(f"{root.name}: info.json {col} must be float with shape [{DIM}]")
-    for part in ("state", "action"):
+    for part, want in (("state", STATE_SLICES), ("action", ACTION_SLICES)):
         got = {k: (v["start"], v["end"]) for k, v in modality.get(part, {}).items()}
-        if got != SLICES:
-            errors.append(f"{root.name}: modality.json {part} slices {got} != {SLICES}")
+        if got != want:
+            errors.append(f"{root.name}: modality.json {part} slices {got} != {want}")
     if modality.get("video", {}).get("ego_view", {}).get("original_key") != VIDEO_KEY:
         errors.append(f"{root.name}: modality.json video.ego_view must map to {VIDEO_KEY}")
     if modality.get("annotation", {}).get("human.task_description", {}).get("original_key") != "task_index":
@@ -181,8 +204,8 @@ def write_synthetic(root, seeds, n=24, size=64):
         "features": {"observation.state": feature, "action": feature,
                      VIDEO_KEY: {"dtype": "video", "shape": [size, size, 3]}},
     }
-    slices = {k: {"start": a, "end": b} for k, (a, b) in SLICES.items()}
-    modality = {"state": slices, "action": slices, "video": {"ego_view": {"original_key": VIDEO_KEY}},
+    slices = lambda part: {k: {"start": a, "end": b} for k, (a, b) in part.items()}
+    modality = {"state": slices(STATE_SLICES), "action": slices(ACTION_SLICES), "video": {"ego_view": {"original_key": VIDEO_KEY}},
                 "annotation": {"human.task_description": {"original_key": "task_index"}}}
     (root / "meta/info.json").write_text(json.dumps(info))
     (root / "meta/modality.json").write_text(json.dumps(modality))
@@ -218,6 +241,19 @@ def self_test():
     assert np.allclose(np.delete(back, np.r_[3:7, 10:14], 1), np.delete(a38, np.r_[3:7, 10:14], 1))
     identity = np.r_[0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, np.zeros(24)]
     assert np.allclose(pack42(identity)[0, 3:9], [1, 0, 0, 0, 1, 0])
+
+    grip = np.linspace(0, 1, 5)[:, None]
+    act = expand_action(np.ones((5, 3)), -np.ones((5, 3)), grip * CLOSED_HANDS[0], grip[::-1] * CLOSED_HANDS[5])
+    assert np.allclose(act[-1, 14:][LEFT_HAND], CLOSED_HANDS[LEFT_HAND]) and np.allclose(act[0, 14:][LEFT_HAND], 0)
+    assert expandable(act)
+    for col in (3, 14 + 1, 14 + 6):  # a turned wrist, or one finger moving alone, is not expressible
+        odd = act.copy()
+        odd[2, col] += 0.1
+        assert not expandable(odd), col
+    # the served columns are the ones expand_action expects
+    p = pack42(act)
+    parts = [p[:, a:b] for a, b in ACTION_SLICES.values()]
+    assert np.allclose(expand_action(*parts), act, atol=1e-5)
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)

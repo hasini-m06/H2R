@@ -3,10 +3,10 @@
 #   ./g1_pipeline.sh --check          only check files and pythons (seconds, no GPU)
 #   ./g1_pipeline.sh                  the whole chain; waits for a free GPU first. Re-run to resume.
 #   ./g1_pipeline.sh --eval           closed loop: serve each trained model in turn and let it drive the sim
-# env: RUN (output dir, default data/g1/run1), TRAIN_ON ("human control", in that order), MAX_STEPS (6000, each),
+# env: RUN (output dir, default data/g1/run2), TRAIN_ON ("human control", in that order), MAX_STEPS (6000, each),
 #      GPU_MAX_USED (MiB, 3000), TRAIN_LAST (last control training seed, 1179), PORT (5556)
 # Two models, equal episode counts and steps:
-#   control  train 1000-1179, test 1180-1195 (layouts.json)
+#   control  train 1000-1179 (the first 24 also check the first-try rate), test 1180-1195 (layouts.json)
 #   human    train 20000-20006 (video clips) + 21000-21195 (jittered), test 20007-20008 + 22000-22013 (held-out clips)
 # Both are evaluated on 9000-9015 (never recorded) and 22000-22013 (held-out clips, never trained on).
 set -euo pipefail
@@ -22,7 +22,7 @@ export BASE_MODEL="${BASE_MODEL:-$HOME/robotics/models/GR00T-N1.6-3B}"
 export DEMO_LAYOUTS="${DEMO_LAYOUTS:-$MAIN/data/processed/video_task/demo_layouts.json}"
 export GROOT_PYLIBS="${GROOT_PYLIBS:-$MAIN/data/so101/pylibs}"  # zmq/msgpack for isaac62, read only
 export PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN="$(realpath -m "${RUN:-$MAIN/data/g1/run1}")"
+RUN="$(realpath -m "${RUN:-$MAIN/data/g1/run2}")"
 TRAIN_ON="${TRAIN_ON:-human control}"
 
 die() { echo "g1_pipeline: $*" >&2; exit 1; }
@@ -72,7 +72,7 @@ record() {
       && [ -f "$RUN/logs/front_sort_$((last - batch + 1))_$name-$split.json" ]; then
     touch "$done_mark"
   else
-    say "WARNING: recording $name $split did not finish; keeping the $(count "$dir") episodes on disk"
+    die "recording $name $split did not finish; $(count "$dir") episodes are on disk. Re-run to continue"
   fi
 }
 
@@ -102,10 +102,12 @@ convert() {
   done
 }
 
-# record_front prints one EXPERT line per batch, so fewer lines than batches means it stopped early
+# record_front prints one EXPERT / MODEL / ASSISTED line per batch (by who drove), so fewer lines than batches means
+# it stopped early. The extra "ASSIST episodes=" line is not a batch.
+RESULT='^(EXPERT|MODEL|ASSISTED) '
 complete() {  # LOG BATCHES
   local got
-  got=$(grep -c '^EXPERT' "$1") || true
+  got=$(grep -cE "$RESULT" "$1") || true
   [ "$got" = "$2" ] || die "incomplete results ($got of $2 batches), see $1"
 }
 
@@ -142,7 +144,7 @@ case "${1:-}" in
     for set in $TRAIN_ON; do
       if [ -d "$RUN/ckpt/$set" ]; then evaluate "$set"; else say "no $set model yet, skipped"; fi
     done
-    grep -H EXPERT "$RUN"/eval/*/eval-*.log || die "no results"
+    grep -HE "$RESULT" "$RUN"/eval/*/eval-*.log || die "no results"
     exit 0 ;;
   "") ;;
   *) die "usage: ./g1_pipeline.sh [--check | --eval]" ;;
@@ -151,18 +153,17 @@ esac
 check
 mkdir -p "$RUN/logs"
 git -C "$HERE" rev-parse HEAD >"$RUN/logs/code_ref.txt"
+git -C "$HERE" diff HEAD >"$RUN/logs/code.diff"
 
-# 1. timing check on the first four training seeds (kept, so no time is wasted)
+# 1. check time and first-try rate on the first 24 training seeds (kept, so no time is wasted)
 wait_gpu
 start=$SECONDS
-record control train 1000 1003 --no-video
+record control train 1000 1023 --no-video --batch 8
 took=$((SECONDS - start)); got=$(count "$RUN/raw/control/train")
-# 0 full successes in 4 seeds can be bad luck; not one cube placed means something is broken
-grep -qE "cubes=[1-9]" "$RUN/logs/control-train-1000.log" || die "timing check: no cube placed; read $RUN/logs before recording more"
-[ "$got" -gt 0 ] || say "WARNING: no fully successful episode in the first 4 seeds, continuing"
-say "timing check: $got successful episodes on disk, 4 seeds took ${took} s (includes simulator start)"
-control=$((${TRAIN_LAST:-1179} - 1003 + 16))
-say "about $((took / 4)) s per seed at most; $((219 + control)) more seeds follow (human 219, control $control)"
+[ "$got" -ge "${MIN_CLEAN:-8}" ] || die "only $got of 24 seeds were sorted without a miss (MIN_CLEAN ${MIN_CLEAN:-8}); fix the grasp in record_front.py first"
+say "timing check: $got successful episodes on disk, 24 seeds took ${took} s (includes simulator start)"
+control=$((${TRAIN_LAST:-1179} - 1023 + 16))
+say "about $((took / 24)) s per seed at most; $((219 + control)) more seeds follow (human 219, control $control)"
 
 # 2. bulk recording, human-derived first
 record human train 20000 20006 --no-video --batch 7
@@ -170,7 +171,7 @@ record human train 21000 21097 --no-video --batch 7
 record human test 20007 20008 --no-video
 record human test 22000 22013 --no-video --batch 7
 record human train 21098 21195 --no-video --batch 7
-record control train 1004 "${TRAIN_LAST:-1179}" --no-video --batch 8
+record control train 1024 "${TRAIN_LAST:-1179}" --no-video --batch 8
 record control test 1180 1195 --no-video --batch 8
 
 # 3. equal-sized sets -> LeRobot + validation

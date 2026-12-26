@@ -1,6 +1,6 @@
-// Desk arm page: webcam -> MediaPipe (in a worker) -> CR.deskArm (maths) -> one command, state.angles, that goes to
-//   the real arm over USB, as it is, and
-//   the simulation (core/desk-arm-physics.js), which moves the 3D model and the cubes and never feeds back.
+// Desk arm page: webcam -> MediaPipe (in a worker) -> maths -> one command, state.angles, that goes to
+//   the simulation (core/desk-arm-physics.js), which moves the 3D model and the cubes and never feeds back, and
+//   for the acrylic kit only, the real arm over USB, as it is. The metal arm is simulation only until it is measured.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -8,7 +8,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { openCamera, cameraError } from './camera.js';
 import { connectArm } from './desk-arm-serial.js';
 
-const D = CR.deskArm, ARM = D.CONFIG.arm, P = CR.deskArmPhysics;
+const D = CR.deskArm, M = CR.deskArmMetal, P = CR.deskArmPhysics;
 const PROFILE_KEY = 'code-red.desk-arm.profile';
 const GET_READY_S = 5, RECORD_S = 2, MIN_FRAMES = 8;
 const GRIP_SMOOTHING = 0.6; // "smoothing" in robot-arm/config.json
@@ -20,17 +20,26 @@ const HEX = { red: 0xff6b5e, blue: 0x5f9dff, yellow: 0xf2cf5b }; // as in viewer
 const HEAVY = 1 / 3, TOO_HEAVY = 0.7; // shares of stall torque: a servo held above a third of it runs hot
 // Same colour on your arm and on the robot = same part.
 const PARTS = [['SHOULDER', '#00a0ff'], ['ELBOW', '#00dc00'], ['HAND', '#ff7800']];
-const RAD = Math.PI / 180;
 
 const $ = (id) => document.getElementById(id);
 const video = $('video'), overlay = $('overlay'), g2 = overlay.getContext('2d');
-const toAngles = D.createMapper(D.CONFIG);
+const metal = M.createArm(), toKit = D.createMapper(D.CONFIG);
+// Sizes in metres. toAngles: [side, up, reach] -> joint angles, or null; marks: shoulder, elbow and hand, in mm on the desk.
+const ARMS = {
+  metal: { sim: P.createSim(metal), home: metal.HOME, joints: metal.joints, usb: false, copies: true, open: 80, toAngles: metal.toPosition,
+    table: [1, 0.84], camera: [-0.3, 0.5, -0.68], lookAt: [0, 0.15, 0.08], marks: (q) => { const { shoulder, elbow, grip } = metal.points(q); return [shoulder, elbow, grip]; },
+    draw: async () => (await import('./desk-arm-metal-model.js')).createMetalArm(THREE, metal) },
+  kit: { sim: P, home: D.HOME, joints: D.CONFIG.joints, usb: true, copies: false, open: 60, toAngles: toKit, table: [0.7, 0.55], camera: [0, 0.42, -0.45], lookAt: [0, 0.06, 0.06], marks: P.marks,
+    draw: async () => (await import('./desk-arm-model.js')).createDeskArm(THREE, D.CONFIG.arm) },
+};
+const JOINT_NAMES = { wrist_pitch: 'wrist tilt', wrist_roll: 'wrist turn' };
 const state = {
   tracker: null, trackerReady: false, sentAt: 0, lastTime: -1, stream: null, steady: D.createFilter(), profile: D.DEFAULT_PROFILE, train: null,
-  hand: [0, 0, 0.5], angles: D.HOME, view: null, link: null, linking: null, warned: false, homeUntil: 0, lastSend: 0,
-  seed: 1, desk: P.createDesk(1), simAt: 0, owed: 0, readoutAt: 0,
+  kind: 'metal', control: 'copy', keys: new Set(), keyedAt: 0, copier: M.createCopier(metal), hand: [0, 0, 0.5], angles: metal.HOME, view: null, link: null, linking: null, warned: false, homeUntil: 0, lastSend: 0,
+  seed: 1, desk: ARMS.metal.sim.createDesk(1), simAt: 0, owed: 0, readoutAt: 0,
 };
 
+const used = () => ARMS[state.kind];
 CR.deskArmPage = state; // read-only handle so a test harness can check what the page is doing
 
 const setStatus = (msg) => ($('status').textContent = msg);
@@ -41,10 +50,12 @@ function setTrack(text, ok = false) {
 }
 
 // ---- the command ----
-// Every pose goes through the maths, so nothing outside the rod limits is ever sent.
+// Every pose goes through the maths, so nothing outside the arm's limits is ever commanded.
 function moveTo(hand, gripper) {
-  const angles = { ...toAngles(hand), gripper };
-  D.toPulses(angles, D.CONFIG); // throws if the rods would bind: the arm keeps its last pose
+  const pose = used().toAngles(hand);
+  if (!pose) return;
+  const angles = { ...pose, gripper };
+  if (used().usb) D.toPulses(angles, D.CONFIG); // throws if the rods would bind: the arm keeps its last pose
   state.hand = hand;
   state.angles = angles;
 }
@@ -54,12 +65,69 @@ function showSliders() {
   $('s-grip').value = state.angles.gripper;
 }
 
-function follow(seen, seconds) {
-  const point = seen.point && state.steady(seen.point, seconds);
-  if (!point) return; // lost, or only just found again: hold the last pose
+function follow(seen, { time, pose, hand, size }) {
+  if (seen.problem) return; // lost: hold the last pose
+  const copying = state.control === 'copy';
+  const point = copying ? state.copier(pose, hand, size, time / 1000) : state.steady(seen.point, time / 1000);
+  if (!point) return; // only just found again, or no pose of this arm comes near
   let { gripper } = state.angles;
   if (seen.pinch !== undefined) gripper += GRIP_SMOOTHING * (D.grip(seen.pinch, state.profile) - gripper);
-  moveTo(D.toRobot(point, state.profile), gripper);
+  if (copying) state.angles = { ...point.angles, gripper };
+  else moveTo(D.toRobot(point, state.profile), gripper);
+  showSliders();
+}
+
+// Forget what was tracked before: another person, another webcam, or another way of following.
+function startOver() {
+  state.steady = D.createFilter();
+  state.copier = M.createCopier(metal);
+}
+
+// ---- keyboard ----
+// Held keys walk the hand target at a slow steady rate through moveTo, the same way the sliders go.
+const KEYS = { ArrowLeft: [0, -1], ArrowRight: [0, 1], KeyS: [1, -1], KeyW: [1, 1], ArrowDown: [2, -1], ArrowUp: [2, 1] }; // [side, up, reach], way
+const KEY_RATE = [0.4, 0.4, 0.3], LIMITS = [[-1, 1], [-1, 1], [0, 1]]; // per second
+const keysOff = () => !!state.stream || !$('warning').hidden;
+
+// The hand target that comes nearest to the pose the arm is in now, so that the first key press does not make it jump.
+function syncHand() {
+  const { toAngles, home } = used(), names = Object.keys(home).filter((n) => n !== 'gripper');
+  const off = (hand) => { const q = toAngles(hand); return q ? Math.max(...names.map((n) => Math.abs(q[n] - state.angles[n]))) : Infinity; };
+  let least = off(state.hand);
+  if (least < 0.5) return;
+  const side = Math.min(1, Math.max(-1, state.angles.base / 90)); // both bases turn 90 degrees each way
+  for (let up = -1; up <= 1.001; up += 0.1) for (let reach = 0; reach <= 1.001; reach += 0.05) {
+    const hand = [side, Math.min(1, up), Math.min(1, reach)], d = off(hand);
+    if (d < least) [state.hand, least] = [hand, d];
+  }
+}
+
+function keyDown(e) {
+  const on = (what) => e.target.closest?.(what);
+  // a list keeps its own keys, a slider its arrows; a button or tick box only its Space
+  if (keysOff() || e.ctrlKey || e.altKey || e.metaKey || on('select, textarea') || (e.code.startsWith('Arrow') && on('input[type=range]'))) return;
+  if (e.code === 'Space') {
+    if (on('button, input[type=checkbox]')) return;
+    if (!e.repeat) { state.angles = { ...state.angles, gripper: state.angles.gripper > 20 ? 0 : used().open }; showSliders(); } // the claw only
+  } else if (KEYS[e.code]) {
+    if (!state.keys.size) syncHand();
+    state.keys.add(e.code);
+  }
+  else return;
+  e.preventDefault(); // no page scrolling
+}
+
+function driveKeys(now) {
+  const seconds = Math.min(MAX_CATCH_UP_S, (now - (state.keyedAt || now)) / 1000);
+  state.keyedAt = now;
+  if (keysOff()) return state.keys.clear();
+  if (!state.keys.size) return;
+  const hand = [...state.hand];
+  for (const key of state.keys) {
+    const [i, way] = KEYS[key];
+    hand[i] = Math.min(LIMITS[i][1], Math.max(LIMITS[i][0], hand[i] + way * KEY_RATE[i] * seconds));
+  }
+  moveTo(hand, state.angles.gripper);
   showSliders();
 }
 
@@ -70,7 +138,9 @@ const assisting = () => $('assist').checked && !state.link && !state.linking;
 function simulate(now, command) {
   state.owed += Math.min(MAX_CATCH_UP_S, (now - (state.simAt || now)) / 1000);
   state.simAt = now;
-  for (; state.owed >= P.STEP_S; state.owed -= P.STEP_S) P.step(state.desk, assisting() ? P.assist(state.desk, command) : command);
+  const { sim } = used();
+  if (!assisting()) state.desk.aim = null; // a later assist starts fresh
+  for (; state.owed >= P.STEP_S; state.owed -= P.STEP_S) sim.step(state.desk, assisting() ? sim.assist(state.desk, command) : command);
 }
 
 function loadWords(name) {
@@ -78,13 +148,13 @@ function loadWords(name) {
   if (name === 'gripper' && desk.held) return `squeezing, ${share}`;
   if (desk.servo[name].blocked) return `blocked, pushing with ${share}`;
   if (name === 'gripper') return 'not holding anything';
-  if (name === 'base') return 'carries no weight';
+  if (name === 'base' || name === 'wrist_roll') return 'carries no weight';
   return `${load < HEAVY ? 'light' : load < TOO_HEAVY ? 'heavy' : 'too heavy'} load, ${share}`;
 }
 
 function deskWords() {
-  const { desk } = state, lost = P.lost(desk);
-  if (P.sorted(desk) === desk.world.cubes.length) return 'All sorted! Press "New layout" for another go.';
+  const { desk } = state, { sim } = used(), lost = sim.lost(desk);
+  if (sim.sorted(desk) === desk.world.cubes.length) return 'All sorted! Press "New layout" for another go.';
   if (desk.held) return `Holding the ${desk.held.cube.color} cube. Take it over the ${desk.held.cube.color} bin and open.`;
   if (lost) return `${lost === 1 ? 'A cube is' : `${lost} cubes are`} where the claw cannot pick ${lost === 1 ? 'it' : 'them'} up. "New layout" puts them back.`;
   return 'Pick up a cube and drop it in the bin of its colour.';
@@ -98,14 +168,43 @@ function showDesk(now) {
     $('m-' + name).textContent = `${Math.round(value)}°`;
     $('l-' + name).textContent = loadWords(name);
   }
-  $('m-sorted').textContent = `${P.sorted(state.desk)} / ${world.cubes.length}`;
+  $('m-sorted').textContent = `${used().sim.sorted(state.desk)} / ${world.cubes.length}`;
   const words = deskWords();
   if ($('desk-note').textContent !== words) $('desk-note').textContent = words;
 }
 
 function newLayout() {
   state.seed += 1;
-  state.desk = P.createDesk(state.seed, state.desk.q);
+  state.desk = used().sim.createDesk(state.seed, state.desk.q);
+}
+
+function showJoints() {
+  $('joints').replaceChildren(...used().joints.map(({ name }) => {
+    const tile = document.createElement('div');
+    tile.className = 'metric';
+    tile.append(...[['label', '', JOINT_NAMES[name] ?? name], ['b', 'm-', '—'], ['small', 'l-', '']].map(([tag, id, textContent]) => Object.assign(document.createElement(tag), { textContent, id: id && id + name })));
+    return tile;
+  }));
+}
+
+function chooseArm() {
+  if (state.link || state.linking) return; // the list is off then; the commands of one arm must never reach the other
+  state.kind = $('arm').value;
+  Object.assign(state, { angles: used().home, desk: used().sim.createDesk(state.seed) });
+  $('control').value = used().copies ? 'copy' : 'position';
+  $('control').disabled = !used().copies;
+  document.querySelectorAll('[data-arm]').forEach((el) => { el.hidden = el.dataset.arm !== state.kind; });
+  showJoints();
+  chooseControl();
+  state.view?.show(state.kind).catch((err) => setStatus('Could not draw this arm: ' + err.message));
+}
+
+function chooseControl() {
+  if (state.train) endTraining('');
+  state.control = $('control').value;
+  startOver();
+  showRange();
+  showSliders();
 }
 
 // ---- tracking ----
@@ -131,13 +230,13 @@ function drawPerson(joints) {
   });
 }
 
-function trackFrame({ time, pose, hand }) {
-  const seen = D.observe(pose, hand);
+function trackFrame(frame) {
+  const { time, pose, hand } = frame, seen = D.observe(pose, hand);
   drawPerson(seen.joints);
   if (seen.problem) setTrack(`${seen.problem} (arm holding still)`);
   else setTrack('TRACKING', true);
   if (state.train) trainFrame(seen, time); // the arm holds still while you train
-  else follow(seen, time / 1000);
+  else follow(seen, frame);
 }
 
 // One frame at a time: a new one is taken when the last answer is in, so the arm never follows old pictures.
@@ -171,7 +270,7 @@ function heard({ data }) {
   if (!state.stream) return; // the webcam was stopped while this frame was being looked at
   try {
     if (data.error) throw new Error(data.error);
-    trackFrame(data);
+    trackFrame({ ...data, size: { w: video.videoWidth, h: video.videoHeight } });
   } catch (err) {
     stopWebcam('Tracking stopped: ' + err.message);
   }
@@ -226,7 +325,7 @@ function finishTraining(poses) {
 
 function endTraining(message) {
   state.train = null;
-  state.steady = D.createFilter();
+  startOver();
   $('prompt').hidden = true;
   $('train').textContent = 'Train my range';
   showRange();
@@ -259,6 +358,7 @@ function showRange() {
   const trained = state.profile !== D.DEFAULT_PROFILE;
   $('reset').disabled = !trained;
   $('range').textContent = trained ? 'Range: trained on you.' : 'Range: NOT TRAINED, using a typical person.';
+  if (state.control === 'copy') $('range').textContent += ' "Copy my arm" uses it for your pinch only.';
 }
 
 function resetRange() {
@@ -295,7 +395,7 @@ async function toggleWebcam() {
     cam.stream.getVideoTracks()[0].onended = () => stopWebcam('The webcam was disconnected. Plug it in and press "Use webcam".');
     video.srcObject = cam.stream;
     await video.play();
-    state.steady = D.createFilter();
+    startOver();
     setTrack(state.trackerReady ? 'looking for you…' : 'tracking not ready');
     showWebcam(true);
     if (state.trackerReady) setStatus(`Webcam on (${cam.label}).`);
@@ -310,7 +410,7 @@ async function toggleWebcam() {
 function showLink() {
   $('connect').disabled = !!(state.link || state.linking) || !navigator.serial;
   $('disconnect').disabled = !(state.link || state.linking);
-  $('assist').disabled = !!(state.link || state.linking);
+  $('assist').disabled = $('arm').disabled = !!(state.link || state.linking);
 }
 
 function askToConnect() {
@@ -328,7 +428,7 @@ function answerWarning(ok) {
 }
 
 async function connect() {
-  if (state.link || state.linking) return;
+  if (!used().usb || state.link || state.linking) return;
   const linking = (state.linking = new AbortController());
   showLink();
   setUsb('choose the port…');
@@ -361,7 +461,6 @@ async function disconnect() {
 
 // ---- 3D view ----
 async function createView(box) {
-  const { createDeskArm } = await import('./desk-arm-model.js');
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(0x39434a); // light enough for black plates to stand out
@@ -374,27 +473,24 @@ async function createView(box) {
   scene.environmentIntensity = 0.4;
   // behind (-Z) and above the robot: its left and right match your mirrored picture
   const camera = new THREE.PerspectiveCamera(40, 1 / 0.6, 0.01, 10);
-  camera.position.set(0, 0.42, -0.45);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 0.06, 0.06);
   controls.enableDamping = true;
   controls.minDistance = 0.15;
-  controls.maxDistance = 1.2;
+  controls.maxDistance = 1.6;
   controls.maxPolarAngle = Math.PI / 2 - 0.03; // stay above the table
   const sun = new THREE.DirectionalLight(0xfff4e8, 2.2);
   sun.position.set(0.4, 0.9, -0.3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -0.35, right: 0.35, top: 0.35, bottom: -0.35, near: 0.1, far: 2 });
+  Object.assign(sun.shadow.camera, { left: -0.55, right: 0.55, top: 0.55, bottom: -0.55, near: 0.1, far: 2 });
   sun.shadow.bias = -0.0005;
   const rim = new THREE.DirectionalLight(0xc9dcff, 1.1);
   rim.position.set(-0.5, 0.6, 0.7);
-  const table = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.02, 0.55), new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 0.62 }));
+  const table = new THREE.Mesh(new THREE.BoxGeometry(1, 0.02, 1), new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 0.62 }));
   table.position.set(0, -0.01, 0.06);
   table.receiveShadow = true;
-  const arm = createDeskArm(THREE, ARM);
   const things = new THREE.Group();
-  scene.add(sun, rim, table, new THREE.HemisphereLight(0xdfe8ff, 0x1a1f1d, 0.6), arm.group, things);
+  scene.add(sun, rim, table, new THREE.HemisphereLight(0xdfe8ff, 0x1a1f1d, 0.6), things);
 
   const labels = PARTS.map(([name, colour]) => {
     const el = document.createElement('div');
@@ -405,11 +501,21 @@ async function createView(box) {
   });
   box.append(renderer.domElement, ...labels);
 
-  // forward and up in mm from the shoulder pivot, turned with the base
-  const at = (forward, up, base) => new THREE.Vector3(-Math.sin(base) * forward, ARM.pivot_mm + up, Math.cos(base) * forward).multiplyScalar(1e-3);
-  let drawn = null, cubes = [];
+  const models = {};
+  let arm = null, drawn = null, cubes = [];
+  async function show(kind) {
+    const model = (models[kind] ??= await ARMS[kind].draw());
+    if (state.kind !== kind) return; // another one was chosen while this one was being built
+    if (arm) scene.remove(arm.group);
+    scene.add((arm = model).group);
+    const { table: [w, d], camera: from, lookAt } = ARMS[kind];
+    table.scale.set(w, 1, d);
+    camera.position.set(...from);
+    controls.target.set(...lookAt);
+  }
+  await show(state.kind);
   function build({ world }) {
-    const { BIN } = CR.world, k = 1 / P.SCALE, side = P.CUBE_MM / 1000, outer = BIN.inner + BIN.wall, mid = BIN.inner + BIN.wall / 2;
+    const { BIN } = CR.world, { SCALE, CUBE_MM } = used().sim, k = 1 / SCALE, side = CUBE_MM / 1000, outer = BIN.inner + BIN.wall, mid = BIN.inner + BIN.wall / 2;
     things.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     things.clear();
     const add = (parent, geometry, color, x = 0, y = 0, z = 0) => {
@@ -422,7 +528,7 @@ async function createView(box) {
     for (const bin of world.bins) {
       const g = new THREE.Group(), colour = HEX[bin.color];
       const wall = (sx, sy, sz, x, y, z) => add(g, new THREE.BoxGeometry(sx * k, sy * k, sz * k), colour, x * k, y * k, z * k);
-      g.position.set(...P.toMetres(bin));
+      g.position.set(...used().sim.toMetres(bin));
       wall(outer * 2, BIN.floor, outer * 2, 0, BIN.floor / 2, 0);
       for (const s of [-1, 1]) {
         wall(BIN.wall, BIN.height, outer * 2, s * mid, BIN.height / 2, 0);
@@ -433,18 +539,18 @@ async function createView(box) {
     cubes = world.cubes.map((c) => add(things, new RoundedBoxGeometry(side, side, side, 3, side * 0.08), HEX[c.color]));
   }
   function render(desk) {
+    if (arm !== models[state.kind]) return; // still being built
     if (desk !== drawn) build(drawn = desk);
     desk.world.cubes.forEach((c, i) => {
-      cubes[i].position.set(...P.toMetres(c.pos));
+      cubes[i].position.set(...used().sim.toMetres(c.pos));
       cubes[i].quaternion.copy(c.rot);
     });
     const angles = desk.q;
     arm.setPose(angles);
     controls.update();
     renderer.render(scene, camera);
-    const base = angles.base * RAD, a = angles.shoulder * RAD;
-    [at(0, 0, base), at(ARM.upper_mm * Math.sin(a), -ARM.upper_mm * Math.cos(a), base), arm.tip()].forEach((p, i) => {
-      p.project(camera);
+    used().marks(angles).forEach((mm, i) => {
+      const p = new THREE.Vector3(...mm).multiplyScalar(1e-3).project(camera);
       labels[i].style.transform = `translate(${((p.x + 1) / 2) * box.clientWidth}px, ${((1 - p.y) / 2) * box.clientHeight}px)`;
     });
   }
@@ -456,13 +562,14 @@ async function createView(box) {
   }
   resize();
   addEventListener('resize', resize);
-  return { render };
+  return { render, show };
 }
 
 function drawLoop(now) {
   requestAnimationFrame(drawLoop);
-  const angles = now < state.homeUntil ? D.HOME : state.angles;
-  if (state.link && now - state.lastSend >= SEND_MS) {
+  driveKeys(now);
+  const angles = now < state.homeUntil ? used().home : state.angles;
+  if (state.link && used().usb && now - state.lastSend >= SEND_MS) {
     state.lastSend = now;
     state.link.send(D.frame(D.toPulses(angles, D.CONFIG)));
   }
@@ -476,6 +583,11 @@ function bind() {
   $('train').onclick = toggleTraining;
   $('reset').onclick = resetRange;
   $('layout').onclick = newLayout;
+  addEventListener('keydown', keyDown);
+  addEventListener('keyup', (e) => state.keys.delete(e.code));
+  addEventListener('blur', () => state.keys.clear());
+  $('arm').onchange = chooseArm;
+  $('control').onchange = chooseControl;
   $('connect').onclick = askToConnect;
   $('disconnect').onclick = disconnect;
   $('w-go').onclick = () => answerWarning(true);
@@ -486,8 +598,7 @@ function bind() {
 async function boot() {
   bind();
   state.profile = loadProfile();
-  showRange();
-  showSliders();
+  chooseArm();
   showLink();
   if (!navigator.serial) setUsb('USB is not available in this browser. Use the desktop app.');
   try {

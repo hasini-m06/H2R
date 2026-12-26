@@ -61,6 +61,11 @@ class SelfTests(unittest.TestCase):
     def test_to_lerobot(self):
         self.converter("groot/to_lerobot.py", tools=("ffmpeg",))
 
+    def test_g1_sort_config(self):
+        if not (GROOT_PY.is_file() and GROOT_REPO.is_dir()):
+            self.skipTest(f"needs {GROOT_PY} and {GROOT_REPO}")
+        self.run_script("groot/g1_sort_config.py", "self-test OK", "--self-test", python=str(GROOT_PY))
+
     def test_validate_dataset(self):
         self.converter("groot/validate_dataset.py", tools=("ffmpeg", "ffprobe"))
 

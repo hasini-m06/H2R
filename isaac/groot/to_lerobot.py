@@ -13,7 +13,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from validate_dataset import DIM, FPS, HORIZON, SLICES, VIDEO_KEY, pack42, unpack42, validate
+from validate_dataset import (ACTION_SLICES, DIM, FPS, HORIZON, STATE_SLICES, VIDEO_KEY, expand_action, expandable, pack42,
+                              unpack42, validate)
 
 SIZE, CHUNK = 256, 1000
 DATA_PATH = "data/chunk-{episode_chunk:03d}/episode_{episode_index:06d}.parquet"
@@ -37,6 +38,8 @@ def load_episode(path):
         for i in (3, 10):
             if not np.allclose(np.linalg.norm(a[:, i:i + 4], axis=1), 1, atol=1e-2):
                 raise ValueError(f"{path}: {name}[:, {i}:{i + 4}] is not a unit quaternion")
+    if not expandable(action):
+        raise ValueError(f"{path}: action has a turned wrist or a partly closed hand, which the compact action layout cannot hold")
     if augmentation is not None and not isinstance(augmentation, dict):
         raise ValueError(f"{path}: augmentation must be a JSON object")
     return state, action, frames, seed, task, augmentation
@@ -92,8 +95,8 @@ def convert_split(raw, out):
             "episode_index": feature("int64", [1]), "task_index": feature("int64", [1]),
         },
     }
-    slices = {k: {"start": a, "end": b} for k, (a, b) in SLICES.items()}
-    modality = {"state": slices, "action": slices, "video": {"ego_view": {"original_key": VIDEO_KEY}},
+    slices = lambda part: {k: {"start": a, "end": b} for k, (a, b) in part.items()}
+    modality = {"state": slices(STATE_SLICES), "action": slices(ACTION_SLICES), "video": {"ego_view": {"original_key": VIDEO_KEY}},
                 "annotation": {"human.task_description": {"original_key": "task_index"}}}
     (out / "meta/info.json").write_text(json.dumps(info, indent=2))
     (out / "meta/modality.json").write_text(json.dumps(modality, indent=2))
@@ -119,6 +122,10 @@ def self_test():
         a[:, 14] = np.arange(n)  # per-step marker in hand slot 0
         return a.astype(np.float32)
 
+    def act():  # hands shut a little more each step, so a row offset shows
+        shut = np.arange(n)[:, None] / n
+        return expand_action(rng.uniform(-1, 1, (n, 3)), rng.uniform(-1, 1, (n, 3)), shut * 1.309, (1 - shut) * 1.309)
+
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         frames = np.zeros((n, SIZE, SIZE, 3), np.uint8)
@@ -126,7 +133,7 @@ def self_test():
         raws = {}
         for split, idx, seed, task in (("train", 0, 1, "sort a"), ("train", 1, 2, "sort b"), ("test", 0, 3, "sort a")):
             (tmp / "raw" / split).mkdir(parents=True, exist_ok=True)
-            raws[split, idx] = dict(state=sim(), action=sim(), frames=frames, seed=seed, instruction=task)
+            raws[split, idx] = dict(state=sim(), action=act(), frames=frames, seed=seed, instruction=task)
             if (split, idx) == ("train", 0):  # optional provenance, must reach meta only
                 raws[split, idx]["augmentation"] = json.dumps({"color_jitter": {"brightness": 0.2}})
             np.savez(tmp / "raw" / split / f"episode_{idx:04d}.npz", **raws[split, idx])
@@ -150,7 +157,8 @@ def self_test():
             mean = np.frombuffer(rgb, np.uint8).reshape(n, SIZE, SIZE, 3).mean((1, 2))
             assert np.abs(mean - frames.mean((1, 2))).max() < 4, "video frame/row offset or channel swap"
 
-        for name, change in (("quat", {"state": np.zeros((n, 38), np.float32)}), ("short", {"state": sim()[:8]})):
+        for name, change in (("quat", {"state": np.zeros((n, 38), np.float32)}), ("short", {"state": sim()[:8]}),
+                             ("turned wrist", {"action": sim()})):
             np.savez(tmp / f"{name}.npz", **{**raws["train", 0], **change})
             try:
                 load_episode(tmp / f"{name}.npz")

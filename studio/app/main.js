@@ -5,10 +5,9 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { runExport } = require('./dataset-export');
 const { resolveRepo } = require('./repo-files');
-const PHYSICAL_ACTUATION_ENABLED = false;
 
 const ROOT = path.resolve(__dirname, '..');
-const PAGES = { simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', results: 'app://code-red/web/results.html', h2r: 'app://code-red/web/h2r.html' };
+const PAGES = { simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -30,14 +29,16 @@ function menu(win) {
   const go = (url) => () => win.loadURL(url);
   return Menu.buildFromTemplate([
     { label: 'View', submenu: [
-      { label: 'G1 Simulator', accelerator: 'CmdOrCtrl+1', click: go(PAGES.simulator) },
-      { label: 'Human-video pipeline', accelerator: 'CmdOrCtrl+2', click: go(PAGES.pipeline) },
-      { label: 'Body mocap (real video → 3D)', accelerator: 'CmdOrCtrl+3', click: go(PAGES.mocap) },
-      { label: 'Teach by demonstration (mocap → skill → sim)', accelerator: 'CmdOrCtrl+4', click: go(PAGES.teach) },
-      { label: 'Human arm (move the robot with your arms)', accelerator: 'CmdOrCtrl+5', click: go(PAGES.humanArm) },
-      { label: 'Dataset export (GR00T / Isaac Lab)', accelerator: 'CmdOrCtrl+6', click: go(PAGES.dataset) },
-      { label: 'Desk arm (your arm moves the 4-servo kit)', accelerator: 'CmdOrCtrl+7', click: go(PAGES.deskArm) },
-      { label: 'Results (scores, videos, failures)', accelerator: 'CmdOrCtrl+8', click: go(PAGES.results) },
+      { label: '1. Video (human-video pipeline)', accelerator: 'CmdOrCtrl+1', click: go(PAGES.pipeline) },
+      { label: '2. 2D to 3D (body mocap)', accelerator: 'CmdOrCtrl+2', click: go(PAGES.mocap) },
+      { label: '3. Robot (G1 simulator)', accelerator: 'CmdOrCtrl+3', click: go(PAGES.simulator) },
+      { label: '4. Results (scores, videos, failures)', accelerator: 'CmdOrCtrl+4', click: go(PAGES.results) },
+      { label: '5. Proof (model, commit, source clip)', accelerator: 'CmdOrCtrl+5', click: go(PAGES.proof) },
+      { type: 'separator' },
+      { label: 'Teach by demonstration (mocap → skill → sim)', accelerator: 'CmdOrCtrl+6', click: go(PAGES.teach) },
+      { label: 'Human arm (move the robot with your arms)', accelerator: 'CmdOrCtrl+7', click: go(PAGES.humanArm) },
+      { label: 'Dataset export (GR00T / Isaac Lab)', accelerator: 'CmdOrCtrl+8', click: go(PAGES.dataset) },
+      { label: 'Desk arm (your arm moves the 4-servo kit)', click: go(PAGES.deskArm) },
       { label: 'H2R sensors and workspace', accelerator: 'CmdOrCtrl+9', click: go(PAGES.h2r) },
       { type: 'separator' }, { role: 'reload' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' },
       { type: 'separator' }, { role: 'quit' },
@@ -83,14 +84,12 @@ async function choosePort(ports, webContents) {
 
 function allowSerial(ses) {
   ses.setPermissionCheckHandler((_wc, permission, origin) => {
-    // The H2R integration keeps Code Red's desk-arm page and simulation, but the
-    // H2R physical actuator boundary is not commissioned. Never grant Web Serial.
+    // H2R's physical actuator boundary is not commissioned. Never grant Web Serial.
     if (permission === 'serial') return false;
     return permission !== 'deprecated-sync-clipboard-read'; // everything else (camera too): Electron's own default
   });
   ses.on('select-serial-port', (event, ports, webContents, callback) => {
     event.preventDefault();
-    if (PHYSICAL_ACTUATION_ENABLED) return choosePort(ports, webContents).then(callback, () => callback(''));
     callback('');
   });
 }

@@ -27,13 +27,18 @@ Chunk = `episode_index // chunks_size` (loader:319-322).
 `type=EEF` accepts xyz+rot6d, xyz+rotvec or a 4x4 matrix, no quaternion (`gr00t/data/state_action/pose.py:666-685`).
 rot6d is the first two **rows** of R (pose.py:443-453).
 
-| slice | modality key | action | observation.state |
-|---|---|---|---|
-| 0:9 | `left_wrist_eef_9d` | commanded left wrist, xyz + rot6d | measured `left_wrist_yaw_link`, xyz + rot6d |
-| 9:18 | `right_wrist_eef_9d` | commanded right wrist | measured `right_wrist_yaw_link` |
-| 18:42 | `hands` | 24 hand joint targets, rad | 24 measured hand joint positions, rad, same order |
+Both columns store the same 42 numbers; the model reads all of the state but predicts only 8 action values:
 
-Convert with `pack42` / `unpack42` in `validate_dataset.py`: record `pack42(action38)`, at inference send `unpack42(pred)` to the sim.
+| columns | state key | action key | meaning |
+|---|---|---|---|
+| 0:3 | `left_wrist_pos` | `left_wrist_pos` | xyz; the action is trained relative to the measured wrist |
+| 3:9 | `left_wrist_rot` | - | rot6d; the commanded rotation is constant (`FIXED_QUAT`) |
+| 9:12 | `right_wrist_pos` | `right_wrist_pos` | as left |
+| 12:18 | `right_wrist_rot` | - | as left |
+| 18:42 | `hands` | - | 24 hand joints, rad |
+| 18:19, 23:24 | - | `left_grip`, `right_grip` | one joint per hand; the other 11 follow it (`CLOSED_HANDS`) |
+
+Convert with `pack42` in `validate_dataset.py`: record `pack42(action38)`, at inference send `expand_action(...)` of the 8 predicted values to the sim. `to_lerobot.py` refuses a recording that `expand_action` cannot reproduce.
 
 Sim side:
 - 38-D = left wrist 7, right wrist 7, 24 hands (`sort3/common.py:100-104`; `isaaclab_tasks/.../contrib/pick_place/pickplace_unitree_g1_inspire_hand_env_cfg.py:192-197`; frame tasks left then right at :399, :406).
@@ -112,44 +117,28 @@ The processor lowercases and strips punctuation (`gr00t/model/gr00t_n1d6/process
 ```json
 {
   "state": {
-    "left_wrist_eef_9d": {"start": 0, "end": 9},
-    "right_wrist_eef_9d": {"start": 9, "end": 18},
+    "left_wrist_pos": {"start": 0, "end": 3}, "left_wrist_rot": {"start": 3, "end": 9},
+    "right_wrist_pos": {"start": 9, "end": 12}, "right_wrist_rot": {"start": 12, "end": 18},
     "hands": {"start": 18, "end": 42}
   },
   "action": {
-    "left_wrist_eef_9d": {"start": 0, "end": 9},
-    "right_wrist_eef_9d": {"start": 9, "end": 18},
-    "hands": {"start": 18, "end": 42}
+    "left_wrist_pos": {"start": 0, "end": 3}, "right_wrist_pos": {"start": 9, "end": 12},
+    "left_grip": {"start": 18, "end": 19}, "right_grip": {"start": 23, "end": 24}
   },
   "video": {"ego_view": {"original_key": "observation.images.ego_view"}},
   "annotation": {"human.task_description": {"original_key": "task_index"}}
 }
 ```
 
-## 5. Modality config (save as `g1_inspire_sort3_config.py`)
+## 5. Modality config
 
-```python
-from gr00t.configs.data.embodiment_configs import register_modality_config
-from gr00t.data.embodiment_tags import EmbodimentTag
-from gr00t.data.types import ActionConfig, ActionFormat, ActionRepresentation, ActionType, ModalityConfig
-
-KEYS = ["left_wrist_eef_9d", "right_wrist_eef_9d", "hands"]
-ABS = ActionConfig(rep=ActionRepresentation.ABSOLUTE, type=ActionType.NON_EEF, format=ActionFormat.DEFAULT)
-
-g1_inspire_sort3 = {
-    "video": ModalityConfig(delta_indices=[0], modality_keys=["ego_view"]),
-    "state": ModalityConfig(delta_indices=[0], modality_keys=KEYS, sin_cos_embedding_keys=["hands"]),
-    "action": ModalityConfig(delta_indices=list(range(16)), modality_keys=KEYS, action_configs=[ABS, ABS, ABS]),
-    "language": ModalityConfig(delta_indices=[0], modality_keys=["annotation.human.task_description"]),
-}
-register_modality_config(g1_inspire_sort3, embodiment_tag=EmbodimentTag.NEW_EMBODIMENT)
-```
+See `g1_sort_config.py`.
 - Registration: `gr00t/configs/data/embodiment_configs.py:349-355`. Projector id 10 (processing:44).
 - State keys share the action key names, so each is its own relative reference (`state_action_processor.py:343-353`); reference and action dims must match (:643-645). Stats require state `delta_indices[-1] == action delta_indices[0]` (stats.py:140-143).
-- **Why absolute:** `sort3/common.py:100-104` commands a fixed wrist quaternion and a fixed idle right wrist. As absolute
-  targets those dimensions are exactly constant, normalise to 0 and decode back exactly (`gr00t/data/utils.py:87-98`).
-  As relative EEF targets they become `R_state^T R_cmd`, i.e. IK tracking jitter stretched to [-1, 1].
-- Option for demos whose orientation really varies: give both wrist keys
+- **Why 8 values, relative:** models trained on all 42 absolute values missed the wrist position by a median 34-42 mm on
+  recorded training frames while the loss looked low, because 36 of the 42 values are constant or trivial.
+  Checkpoints trained on the 42-value layout are not servable with this client; use the commit before this change.
+- Option for demos whose orientation really varies: store and predict each wrist as one 9-D key, with
   `ActionConfig(rep=ActionRepresentation.RELATIVE, type=ActionType.EEF, format=ActionFormat.XYZ_ROT6D)`. Stored data is
   unchanged. State keys share the action key names, so each is its own reference (`state_action_processor.py:343-353`);
   reference and action dims must match (:643-645); stats require state `delta_indices[-1] == action delta_indices[0]`

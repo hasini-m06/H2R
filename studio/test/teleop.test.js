@@ -181,10 +181,22 @@ test('table control + grab assist: a jittery operator sorts all three cubes', ()
   assert.deepEqual(sorted.sort(), ['blue', 'red', 'yellow'], ep.events.map((e) => `${e.type}:${e.color || ''}`).join(' '));
 });
 
-test('teleop: smoothing is heavy on tracking noise and light on fast motion', () => {
-  const a = { x: 0, y: 1, z: 0.2 };
-  assert.ok(TP.smooth(a, { ...a, x: 0.01 }).x < 0.002, 'noise is damped');
-  assert.ok(TP.smooth(a, { ...a, x: 0.1 }).x > 0.07, 'fast motion is followed');
+test('teleop: smoothing is heavy on tracking noise and light on fast motion, at any frame rate', () => {
+  for (const fps of [10, 30, 60]) {
+    const run = (at) => { const f = TP.createSmoother(TP.SMOOTH.point); let v; for (let i = 0; i <= 2 * fps; i++) v = f({ x: at(i / fps, i) }, i / fps); return v.x; };
+    let noisy = 0;
+    run((t, i) => i % 2 * 0.01);
+    const f = TP.createSmoother(TP.SMOOTH.point);
+    for (let i = 0; i <= 2 * fps; i++) { const v = f({ x: (i % 2) * 0.01 }, i / fps).x; if (i > fps) noisy = Math.max(noisy, Math.abs(v - 0.005)); }
+    assert.ok(noisy < 0.0045, `${fps} fps: 5 mm of noise -> ${noisy}`);
+    assert.ok(2 - run((t) => t) < 0.1, `${fps} fps: a 1 m/s motion is followed less than 0.1 s late`);
+  }
+});
+
+test('teleop: after a long gap the smoother starts from the new place, and a repeated time stamp changes nothing', () => {
+  const f = TP.createSmoother(TP.SMOOTH.point), first = f({ x: 0 }, 0);
+  assert.deepEqual(f({ x: 1 }, 0), first);
+  assert.equal(f({ x: 1 }, 5).x, 1);
 });
 
 test('teleop: hand targets never sit inside the torso, and two hands are kept apart', () => {
@@ -248,7 +260,7 @@ test('grab assist: a miss reopens the hand and tries again', () => {
   const target = () => ({ ...cube.pos, y: 0.8 }), o = { mode: 'mimic', assist: true };
   const tol = ep.opts.graspTol;
   ep.opts.graspTol = 0; // the fingers close on the cube but it does not take
-  hold(ep, policy, pilot, 3, target, o);
+  hold(ep, policy, pilot, 4, target, o); // one try takes about 1.6 s
   assert.ok(ep.events.filter((e) => e.type === 'miss').length > 1, 'it keeps trying');
   ep.opts.graspTol = tol;
   hold(ep, policy, pilot, 2, target, o);
@@ -394,4 +406,55 @@ test('changing from table control to copying arms does not drop a held cube', ()
   assert.equal(cube.heldBy, 'right');
   hold(ep, policy, pilot, 3, () => null, { mode: 'mimic', assist: true });
   assert.equal(cube.heldBy, 'right');
+});
+
+// ---- your hand on the robot's wrist and fingers ----
+// 21 world landmarks of a hand (camera frame, person facing the camera): `along` = finger direction, `across` = pinky to index side.
+function hand21(along, across, bend = 0) {
+  const lm = [{ x: 0, y: 0, z: 0 }], n = [along[1] * across[2] - along[2] * across[1], along[2] * across[0] - along[0] * across[2], along[0] * across[1] - along[1] * across[0]];
+  const at = (a, b, c = 0) => ({ x: along[0] * a + across[0] * b + n[0] * c, y: along[1] * a + across[1] * b + n[1] * c, z: along[2] * a + across[2] * b + n[2] * c });
+  for (let i = 1; i <= 4; i++) lm[i] = at(0.02 * i, 0.03 + 0.012 * i);
+  [5, 9, 13, 17].forEach((k, f) => {
+    let [a, c] = [0.09, 0];
+    lm[k] = at(a, 0.035 - 0.022 * f);
+    for (let j = 1; j <= 3; j++) { const turn = (bend * (j < 2 ? 1 : 2)) / 2; [a, c] = [a + 0.025 * Math.cos(turn), c + 0.025 * Math.sin(turn)]; lm[k + j] = at(a, 0.035 - 0.022 * f, c); }
+  });
+  return lm;
+}
+
+test('hand pose: fingers and palm directions are right for both hands, and a fist reads as bent', () => {
+  // arms hanging, thumbs forward (toward the camera, -z): fingers down, palms facing the thighs
+  for (const side of R.ARMS) {
+    const p = TP.handPose(hand21([0, 1, 0], [0, 0, -1]), side), inward = side === 'left' ? -1 : 1;
+    assert.ok(p.finger.y < -0.98, `${side} fingers ${JSON.stringify(p.finger)}`);
+    assert.ok(p.palm.x * inward > 0.99, `${side} palm ${JSON.stringify(p.palm)}`);
+    for (const k of ['index', 'middle', 'ring', 'pinky']) assert.ok(p.curl[k] < 0.5 && TP.handPose(hand21([0, 1, 0], [0, 0, -1], 2), side).curl[k] > 1.5, `${side} ${k}`);
+  }
+});
+
+// One tracked frame of a person whose arms are up in front of them, with the left hand seen.
+function frame(along, across, hands = true) {
+  const v = filmed({ wrist: [0.32, -0.42, -0.12] }), at = v.image[15], lm = hand21(along, across);
+  return [v.seen, v.image, hands ? { landmarks: [lm.map((p) => ({ x: at.x + p.x / 2, y: at.y + p.y / 2 }))], worldLandmarks: [lm] } : { landmarks: [], worldLandmarks: [] }, v.size];
+}
+
+test('copy my arms: in free space the hint carries your hand, and a short loss of the hand keeps it', () => {
+  const mimic = TP.createMimic();
+  let out;
+  for (let i = 0; i < 30; i++) out = mimic.track(...frame([0, -1, 0], [1, 0, 0]), i / 30);
+  assert.equal(out.left.source, 'arm');
+  assert.ok(out.left.hint.finger.y > 0.9, 'fingers up');
+  assert.ok(out.left.hint.share > 0.5, `share ${out.left.hint.share}`);
+  assert.ok(out.right.hint && !out.right.hint.finger, 'the other hand is not seen');
+  assert.ok(mimic.track(...frame([0, -1, 0], [1, 0, 0], false), 1.1).left.hint.finger, 'kept over a blink');
+  assert.ok(!mimic.track(...frame([0, -1, 0], [1, 0, 0], false), 2).left.hint.finger, 'dropped after that');
+  const none = mimic.track(null, null, { landmarks: [] }, SIZE, 3);
+  assert.deepEqual([none.left.source, none.left.target, none.left.hint], [null, null, null]);
+});
+
+test('copy my arms: over a cube the hand goes back to the grasp posture', () => {
+  const hint = { upper: { x: 0, y: -1, z: 0 }, fore: { x: 0, y: 0, z: 1 }, finger: { x: 0, y: 1, z: 0 }, palm: { x: 0, y: 0, z: 1 }, curl: {}, share: 1 };
+  const out = TP.freeHands({ left: hint, right: null }, { left: { stage: 'over' }, right: { stage: 'rest' } });
+  assert.deepEqual(out, { left: { upper: hint.upper, fore: hint.fore }, right: null });
+  assert.equal(TP.freeHands({ left: hint, right: hint }, { left: { stage: 'move' }, right: { stage: 'move' } }).left, hint);
 });

@@ -38,7 +38,7 @@ except ImportError:  # appended, not prepended, so Kit keeps its own copies of s
     import msgpack
     import zmq
 
-from validate_dataset import HORIZON, SLICES, pack42, unpack42  # the training conversions
+from validate_dataset import ACTION_SLICES, HORIZON, STATE_SLICES, expand_action, pack42  # the training conversions
 
 # Copied from sim/expert.py, which cannot be imported (it runs on import); --self-test checks they still match.
 INSTRUCTIONS = {"sort": "sort each cube into the bin of its colour", "stack": "stack the red, blue and yellow cubes"}
@@ -62,23 +62,20 @@ def to_observation(state38, frame, instruction):
     s42 = pack42(state)[0]
     return {
         "video": {"ego_view": frame[None, None]},
-        "state": {k: s42[a:b][None, None] for k, (a, b) in SLICES.items()},
+        "state": {k: s42[a:b][None, None] for k, (a, b) in STATE_SLICES.items()},
         "language": {LANGUAGE_KEY: [[instruction.strip()]]},
     }
 
 
 def from_action(action):
     """Server's {key: (1,16,d)} -> (16,38). Refuses anything that must not reach the robot."""
-    for k, (a, b) in SLICES.items():
+    for k, (a, b) in ACTION_SLICES.items():
         if k not in action or action[k].shape != (1, HORIZON, b - a):
             raise ValueError(f"bad action '{k}': {getattr(action.get(k), 'shape', 'missing')}")
-    a42 = np.concatenate([action[k][0] for k in SLICES], axis=1)
-    if not np.isfinite(a42).all():
+    parts = [action[k][0] for k in ACTION_SLICES]
+    if not all(np.isfinite(p).all() for p in parts):
         raise ValueError("action has NaN/Inf")
-    for i in (0, 9):
-        if np.linalg.norm(np.cross(a42[:, i + 3:i + 6], a42[:, i + 6:i + 9]), axis=1).min() < 1e-3:
-            raise ValueError("action has a degenerate rot6d")
-    return unpack42(a42)
+    return expand_action(*parts)
 
 
 def _encode(value):
@@ -104,7 +101,7 @@ class PolicyClient:
         self.address, self.timeout_ms = f"tcp://{host}:{port}", timeout_ms
         self.context = zmq.Context()
         config = self._request("get_modality_config")
-        want = {"video": ["ego_view"], "state": list(SLICES), "action": list(SLICES), "language": [LANGUAGE_KEY]}
+        want = {"video": ["ego_view"], "state": list(STATE_SLICES), "action": list(ACTION_SLICES), "language": [LANGUAGE_KEY]}
         got = {m: config.get(m, {}).get("modality_keys") for m in want}
         if got != want or len(config["action"]["delta_indices"]) != HORIZON:
             raise RuntimeError(f"server is not serving the G1 Inspire checkpoint: {got}")
@@ -162,16 +159,14 @@ def self_test():
     try:
         client = PolicyClient(port=port, timeout_ms=120000)
         quat = Rotation.random(2, random_state=0).as_quat()
-        hands = np.linspace(-1, 1, 24)
+        hands = np.linspace(0.1, 0.9, 24)  # the two grip joints, 0 and 5, differ
         state = np.r_[0.1, 0.2, 1.0, quat[0], -0.1, 0.3, 1.1, quat[1], hands].astype(np.float32)
         frame = np.zeros((256, 256, 3), np.uint8)
         chunk = client.get_action(state, frame, INSTRUCTIONS["stack"])
         assert chunk.shape == (16, 38) and chunk.dtype == np.float32
-        for i in (3, 10):  # q and -q are the same rotation
-            assert np.allclose(np.abs(chunk[:, i:i + 4] @ state[i:i + 4]), 1, atol=1e-5)
-        rest = np.delete(np.arange(38), np.r_[3:7, 10:14, 14])
-        assert np.allclose(chunk[:, rest], state[rest], atol=1e-6)
-        assert np.allclose(chunk[:, 14], state[14] + np.arange(16)), "chunk steps out of order"
+        assert np.allclose(chunk[:, 7:10], state[7:10], atol=1e-6) and np.allclose(chunk[:, 1:3], state[1:3], atol=1e-6)
+        assert np.allclose(chunk[:, 0], state[0] + np.arange(16)), "chunk steps out of order"
+        assert np.allclose(chunk[:, 14], state[14]) and np.allclose(chunk[:, 19], state[19]), "grips swapped"
         print("PASS round trip through GR00T's server and observation validator")
 
         bad_quat = state.copy()
@@ -182,7 +177,6 @@ def self_test():
                 ("quat", (bad_quat, frame, "x"), ValueError),
                 ("state dim", (state[:37], frame, "x"), ValueError),
                 ("NaN action", (state, frame, "nan"), ValueError),
-                ("zero rot6d", (state, frame, "zero"), ValueError),
                 ("server error", (state, frame, "fail"), RuntimeError)):
             try:
                 client.get_action(*args)

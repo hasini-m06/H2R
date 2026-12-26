@@ -193,3 +193,38 @@ test('motion: each arm sweeps 170 degrees from outward to far across the body wi
     assert.ok(Math.max(...az) - Math.min(...az) > 150, `${side} range ${Math.min(...az)} .. ${Math.max(...az)}`);
   }
 });
+
+test('motion: with room to move the wrist and fingers copy the operator hand, and the hand stays on target', () => {
+  const p = operator([0.3, -0.3, 1], [0, 0.6, 0.6]), plain = settle(G.createArms(), p);
+  const hand = { finger: { x: 0, y: 0.9, z: 0.6 }, palm: { x: 0, y: -0.2, z: 1 }, curl: {}, share: 1 };
+  const q = settle(G.createArms(), { ee: p.ee, hints: Object.fromEntries(R.ARMS.map((s) => [s, { ...p.hints[s], ...hand }])) });
+  for (const side of R.ARMS) {
+    const off = (qs) => { const T = G.fk({ ...G.stanceQ(), ...qs[side] })[`${side === 'left' ? 'L' : 'R'}_hand_base_link`]; return [degrees([-T[1], -T[5], -T[9]], [0, 0.9, 0.6]), degrees([-T[0], -T[4], -T[8]], [0, -0.2, 1])]; };
+    const [finger, palm] = off(q);
+    assert.ok(finger < 25 && palm < 35 && off(plain)[1] > 60, `${side} fingers ${finger.toFixed(0)}, palm ${off(plain)[1].toFixed(0)} -> ${palm.toFixed(0)} degrees off`);
+    assert.ok(handError(side, q[side], p.ee[side]) < 0.004, 'hand');
+  }
+});
+
+test('hand: fingers copy the operator curl inside the joint limits, and a grip only closes them further', () => {
+  const curl = { index: 0.2, middle: 1.6, ring: 9, pinky: 0, thumb: 0 }, lim = G.model().byName;
+  const open = G.handQ('left', 0, curl), shut = G.handQ('left', 1, curl);
+  assert.equal(open.L_index_proximal_joint, 0);
+  assert.ok(Math.abs(open.L_middle_proximal_joint - 0.65) < 1e-9);
+  for (const [n, v] of [...Object.entries(open), ...Object.entries(shut)]) assert.ok(v >= lim[n].lower && v <= lim[n].upper, `${n} ${v}`);
+  for (const n in open) assert.ok(shut[n] >= open[n], n);
+});
+
+test('motion: a sudden change of pose does not leave the elbow in a wrong solution', () => {
+  // both stayed 60 to 140 degrees off for good when the arm was only solved onward from its last pose
+  for (const [a, b] of [[[[0.6, -0.4, -0.1], [0.3, 0.7, 0.4]], [[0.9, 0, 0.3], [0.1, -1, 0.1]]], [[[0.3, 0.2, 0.2], [-0.5, -0.9, 0.7]], [[0.3, -0.7, 0.2], [0, 0.9, 0.9]]]]) {
+    const arms = G.createArms();
+    settle(arms, operator(...a), 90);
+    const q = settle(arms, operator(...b), 90);
+    for (const side of R.ARMS) {
+      const s = side === 'left' ? 1 : -1, T = G.fk({ ...G.stanceQ(), ...q[side] }), [u, f] = b, el = pt(T, `${side}_elbow_link`);
+      const off = Math.max(degrees(minus(el, pt(T, `${side}_shoulder_roll_link`)), [s * u[0], u[1], u[2]]), degrees(minus(pt(T, `${side}_wrist_yaw_link`), el), [s * f[0], f[1], f[2]]));
+      assert.ok(off < 25, `${side} ${off.toFixed(0)} degrees off`);
+    }
+  }
+});

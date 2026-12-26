@@ -4,8 +4,9 @@
 //    focal length (plane constraints, Zhang 2000). The zones, equal squares of known size, then correct the clicks.
 // 2. A blob is a cube or a flat target zone by comparing its pixel area with what each would cover at that spot.
 // 3. A carried cube's place and height come from fitting its outline, with pixels hidden by fingers or merged with its own
-//    zone counted as unknown (outline fit below). How sharp the fit is sets its weight in a height filter.
-//    Clear fits also correct the hand's scale for drawing.
+//    zone counted as unknown (outline fit below). How sharp the fit is sets its weight.
+//    The hand's apparent size gives a second height. Both sizes are off by a share that stays the same during one carry;
+//    the carry starts and ends on the table, which tells how much (joint filter below, Rauch et al. 1965 for recordings).
 // 4. The zones do not move, so their common pixel shift is camera motion and is taken out.
 (function () {
   const CR = (globalThis.CR = globalThis.CR || {});
@@ -208,15 +209,15 @@
 
   // Hand depth from the typical lengths of ten palm and finger segments (m). Pointing toward the camera only makes a
   // segment look shorter, so the 90th percentile of pixels per metre is taken: the segments seen from the side.
-  // HAND_SIZE was fitted on one person's clips; a held cube corrects it for the hand in view.
+  // The lengths are a typical adult's; a held cube or the table corrects them for the hand in view.
   const SEGMENTS = [[0, 5, 0.095], [0, 9, 0.095], [0, 13, 0.09], [0, 17, 0.085], [5, 17, 0.063], [1, 5, 0.065], [5, 6, 0.043], [9, 10, 0.047], [13, 14, 0.043], [17, 18, 0.034]];
-  const HAND_SIZE = 0.9, PALM = [0, 5, 9, 13, 17];
+  const PALM = [0, 5, 9, 13, 17];
   function readHand(cal, { landmarks, world }) {
     const px = landmarks.map(([u, v]) => [u * cal.w, v * cal.h]);
     const perMetre = SEGMENTS.map(([a, b, m]) => Math.hypot(px[a][0] - px[b][0], px[a][1] - px[b][1]) / m).sort((x, y) => x - y)[8];
     const palmZ = PALM.reduce((a, i) => a + world[i][2], 0) / PALM.length, tips = [4, 8, 12];
     const palm = Math.max(1, Math.hypot(px[0][0] - px[9][0], px[0][1] - px[9][1])), grip = [mean3(tips.map((i) => px[i]), 0), mean3(tips.map((i) => px[i]), 1)];
-    return perMetre > 1 ? { px, world, palmZ, grip, palm, raw: (HAND_SIZE * cal.intr.f) / perMetre, tipZ: tips.reduce((a, i) => a + world[i][2], 0) / 3 - palmZ } : null;
+    return perMetre > 1 ? { px, world, palmZ, grip, palm, raw: cal.intr.f / perMetre, tipZ: tips.reduce((a, i) => a + world[i][2], 0) / 3 - palmZ } : null;
   }
   const mean3 = (t, k) => (t[0][k] + t[1][k] + t[2][k]) / 3;
 
@@ -235,16 +236,106 @@
     return { h, sd: Math.sqrt(Math.max(0, m2 / sw - h * h)), cost: best.cost, soft, near: (x) => list.reduce((a, q) => (Math.abs(q.h - x) < Math.abs(a.h - x) ? q : a)) };
   }
 
-  // Constant-velocity Kalman filter on height; a measurement counts by its own variance.
-  const NOISE = { accel: 10, fit: 0.015 }; // m/s^2; m, least error of an outline fit
-  const startHeight = (h) => ({ h, v: 0, a: 1e-4, b: 0, c: 0.01 }); // variances a (h), b (h with v), c (v)
-  function predict(k, dt) {
-    const q = NOISE.accel ** 2;
-    return { h: k.h + dt * k.v, v: k.v, a: k.a + 2 * dt * k.b + dt * dt * k.c + (q * dt ** 4) / 4, b: k.b + dt * k.c + (q * dt ** 3) / 2, c: k.c + q * dt * dt };
+  // ---- joint filter for one held cube ----
+  // State: height, its speed, and two scale errors (logs): of the cube's apparent size and of the hand's. Each error is
+  // nearly constant during one carry and much larger than the frame-to-frame noise, so neither size gives a height by
+  // itself. But every carry starts and ends on the table, where the height is known, and that is what reveals them.
+  const NOISE = { accel: 10, speed: 1, cube: 0.03, hand: 0.08, cubeScale: 0.04, handScale: 0.1, drift: 0.05, rest: 0.004, sink: 0.02 }; // m/s^2; logs; per root second; m
+  const startState = (h, hand = 0) => ({ x: [h, 0, 0, hand], P: [NOISE.rest, NOISE.speed, NOISE.cubeScale, NOISE.handScale].map((sd, i) => [0, 1, 2, 3].map((j) => (i === j ? sd * sd : 0))) });
+  function predict({ x, P }, dt) {
+    const q = NOISE.accel ** 2, d = NOISE.drift ** 2 * dt, F = (row) => [row[0] + dt * row[1], row[1], row[2], row[3]];
+    const half = P.map(F), next = [0, 1, 2, 3].map((i) => half.map((r) => r[i])).map(F); // F P F^T, P symmetric
+    next[0][0] += (q * dt ** 4) / 4; next[0][1] += (q * dt ** 3) / 2; next[1][0] += (q * dt ** 3) / 2; next[1][1] += q * dt * dt; next[2][2] += d; next[3][3] += d;
+    return { x: F(x), P: next };
   }
-  function correct(k, z, variance) {
-    const s = k.a + variance, g = k.a / s, gv = k.b / s, e = z - k.h;
-    return { h: k.h + g * e, v: k.v + gv * e, a: (1 - g) * k.a, b: (1 - g) * k.b, c: k.c - gv * k.b };
+  function correct({ x, P }, H, miss, sd) { // one number, `miss` = measured minus expected
+    const ph = P.map((r) => r.reduce((a, v, i) => a + v * H[i], 0)), s = ph.reduce((a, v, i) => a + v * H[i], 0) + sd * sd;
+    return { x: x.map((v, i) => v + (ph[i] / s) * miss), P: P.map((r, i) => r.map((v, j) => v - (ph[i] * ph[j]) / s)) };
+  }
+  // m: { u, v, cube, cubeSd, hand, rest }: depths by apparent size (m), whichever were measured; rest = known to lie on the table, with this sd.
+  function update(cal, k, m, rest) {
+    const slope = () => { const at = (h) => Math.log(depthOf(cal, onPlane(cal, m.u, m.v, h))), y = at(k.x[0]); return [y, (at(k.x[0] + 1e-3) - y) / 1e-3]; };
+    if (m.rest) k = correct(k, [1, 0, 0, 0], (m.at ?? rest) - k.x[0], m.rest);
+    if (m.cube) { const [y, d] = slope(); k = correct(k, [d, 0, 1, 0], Math.log(m.cube) - y - k.x[2], Math.hypot(NOISE.cube, m.cubeSd)); }
+    if (m.hand) { const [y, d] = slope(); k = correct(k, [d, 0, 0, 1], Math.log(m.hand) - y - k.x[3], NOISE.hand); }
+    return k;
+  }
+  // The whole carry at once (Rauch-Tung-Striebel): every height also uses what was seen later, the landing above all.
+  function smoothCarry(cal, frames, rest, hand) {
+    const kept = [];
+    let k = startState(rest, hand);
+    frames.forEach((m, i) => {
+      const before = i ? predict(k, m.t - frames[i - 1].t) : k;
+      kept.push({ before, after: (k = update(cal, before, m, rest)) });
+    });
+    for (let i = frames.length - 2; i >= 0; i--) {
+      const { after } = kept[i], next = kept[i + 1], dt = frames[i + 1].t - frames[i].t, late = next.late || next.after;
+      const w = L().solve(next.before.P.map((r) => r.slice()), late.x.map((v, j) => v - next.before.x[j])); // P^-1 (smoothed - predicted)
+      if (w) { const g = [w[0], w[1] + dt * w[0], w[2], w[3]]; kept[i].late = { x: after.x.map((v, a) => v + after.P[a].reduce((q, p, b) => q + p * g[b], 0)) }; } // F^T w
+    }
+    return kept.map(({ after, late }) => (late || after).x);
+  }
+
+  const HANDS = { still: 0.02, stillS: 0.5, lie: 0.005 }; // share of the longer image side; s; m above the table
+  // ---- the whole picture changing at once ----
+  // Needs no zones. Small blocks of a coarse grey picture are compared with the same blocks JUMP.lag seconds earlier by
+  // correlation, so a change of brightness does not count. A person moving changes some blocks; a jolted camera nearly all.
+  const JUMP = { side: 64, block: 4, texture: 36, alike: 0.5, share: 0.8, blocks: 20, lag: 0.33, hits: 3 }; // in the team's clips: up to 0.60 with a steady camera, 0.97 when the phone was picked up
+  function greyCells({ w, h, data }) {
+    const g = Math.max(1, Math.round(Math.max(w, h) / JUMP.side)), gw = Math.floor(w / g), gh = Math.floor(h / g), out = new Float32Array(gw * gh);
+    for (let y = 0; y < gh * g; y++) for (let x = 0; x < gw * g; x++) {
+      const i = (y * w + x) * 4;
+      out[Math.floor(y / g) * gw + Math.floor(x / g)] += (data[i] + 2 * data[i + 1] + data[i + 2]) / (4 * g * g);
+    }
+    return { gw, gh, out };
+  }
+  function changedShare(a, b) {
+    const B = JUMP.block, N = B * B;
+    let changed = 0, n = 0;
+    for (let y = 0; y + B <= a.gh; y += B) for (let x = 0; x + B <= a.gw; x += B) {
+      let sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
+      for (let i = 0; i < N; i++) { const k = (y + Math.floor(i / B)) * a.gw + x + (i % B), p = a.out[k], q = b.out[k]; sa += p; sb += q; aa += p * p; bb += q * q; ab += p * q; }
+      const va = aa / N - (sa / N) ** 2, vb = bb / N - (sb / N) ** 2;
+      if (va < JUMP.texture) continue; // a blank wall says nothing
+      n++;
+      if ((ab / N - (sa * sb) / N / N) / Math.sqrt(va * Math.max(1, vb)) < JUMP.alike) changed++;
+    }
+    return n < JUMP.blocks ? 0 : changed / n;
+  }
+
+  // The camera that took the video, as column-major 4 x 4 matrices for WebGL: table frame (x, height, z) -> view -> clip.
+  // Pixel numbers mean pixel centres, hence the halves.
+  function viewMatrices(cal, near = 0.05, far = 30) {
+    const { f, cx, cy } = cal.intr, { r1, r2, n, t, w, h } = cal, k = far - near;
+    return {
+      view: [...[r1, n, r2].flatMap((a) => [a[0], -a[1], -a[2], 0]), t[0], -t[1], -t[2], 1],
+      projection: [(2 * f) / w, 0, 0, 0, 0, (2 * f) / h, 0, 0, 1 - (2 * (cx + 0.5)) / w, (2 * (cy + 0.5)) / h - 1, -(far + near) / k, -1, 0, 0, (-2 * far * near) / k, 0],
+    };
+  }
+
+  // Camera centre in the table frame.
+  const eyeOf = (cal) => toTable(cal, [0, 0, 0]);
+
+  // A cube looks the same every quarter turn, so yaws are averaged as angles of four times the size.
+  const turnMean = (list) => list.length && Math.atan2(list.reduce((a, y) => a + Math.sin(4 * y), 0), list.reduce((a, y) => a + Math.cos(4 * y), 0)) / 4;
+  const steadyYaw = (frames) => turnMean(frames.map((m) => m.yaw).filter((y) => y !== undefined));
+
+  // One frame misjudges a hand's distance by about 5%. In a recording the distance is averaged over the frames around it;
+  // only the distance, so every joint stays on its own pixel.
+  const STEADY = 4, dist = (p, e) => Math.hypot(p.x - e.x, p.z - e.z, p.h - e.h);
+  function steadyHands(states, eye) {
+    const reach = (hand) => dist(hand[9], eye), way = (hand) => ['x', 'z', 'h'].map((k) => (hand[9][k] - eye[k]) / reach(hand));
+    return states.map((s, i) => ({ ...s, hands: s.hands.map((hand) => {
+      const w = way(hand), same = [reach(hand)];
+      for (const dir of [-1, 1]) for (let j = i + dir, last = w; Math.abs(j - i) <= STEADY && states[j]; j += dir) {
+        const next = states[j].hands.map((q) => ({ q, d: Math.acos(Math.min(1, dot(way(q), last))) })).filter((x) => x.d < 0.08).sort((a, b) => a.d - b.d)[0];
+        if (!next) break;
+        same.push(reach(next.q));
+        last = way(next.q);
+      }
+      const by = med(same) / reach(hand);
+      return hand.map((p) => ({ x: eye.x + by * (p.x - eye.x), z: eye.z + by * (p.z - eye.z), h: eye.h + by * (p.h - eye.h) }));
+    }) }));
   }
 
   function createTracker(calibration, options = {}) {
@@ -259,8 +350,8 @@
       }
     };
     watch();
-    const zones = {}, seen = {}, cubes = {}, events = [], marks = {}, ratios = [], early = [];
-    let scale = 1, scaleKnown = false, shift = [0, 0], cameraMoved = false, jumps = 0, refined = false, before = null, dt = 0;
+    const zones = {}, seen = {}, cubes = {}, events = [], marks = {}, early = [];
+    let handScale = 0, count = -1, shift = [0, 0], cameraMoved = false, jumps = 0, refined = false, before = null, dt = 0;
     const log = (t, type, color, p, extra) => events.push({ t: +t.toFixed(3), type, color, x: +p.x.toFixed(4), z: +p.z.toFixed(4), ...extra });
 
     const fit = (b, edge, tall) => Math.abs(Math.log(b.n / Math.max(1, boxPixels(cal, onPlane(cal, b.u, b.v, tall / 2), edge, tall))));
@@ -297,6 +388,14 @@
       return jumps >= 5;
     }
 
+    let greys = [], jolts = 0;
+    function jolted(img, t) {
+      greys = [...greys, { t, g: greyCells(img) }].filter((x) => t - x.t < 2 * JUMP.lag);
+      const old = greys.filter((x) => t - x.t >= JUMP.lag).at(-1);
+      jolts = old && changedShare(old.g, greys.at(-1).g) > JUMP.share ? jolts + 1 : 0;
+      return jolts >= JUMP.hits;
+    }
+
     // Only zones seen whole count: a cube or hand over one would pull its centre.
     function followCamera(all) {
       const moves = Object.entries(marks).map(([color, m]) => {
@@ -308,6 +407,21 @@
       shift = [0, 1].map((k) => shift[k] + 0.5 * (moves.reduce((a, d) => a + d[k], 0) / moves.length - shift[k]));
       cameraMoved = cameraMoved || Math.hypot(...shift) > MAX_SHIFT * Math.max(cal.w, cal.h);
       [cal.intr.cx, cal.intr.cy] = [centre[0] + shift[0], centre[1] + shift[1]];
+    }
+
+    // How a paper lies: the turn at which its square holds the most pixels of its colour. Only for drawing.
+    function zoneYaw(cls, color, { x, z }) {
+      let best = { yaw: 0, n: -1 };
+      for (let i = 0; i < 18; i++) {
+        const yaw = ((i - 9) * Math.PI) / 36, c = Math.cos(yaw), s = Math.sin(yaw);
+        let n = 0;
+        for (let a = -7; a <= 7; a++) for (let b = -7; b <= 7; b++) {
+          const p = (a / 14.5) * o.zone, q = (b / 14.5) * o.zone, [u, v] = L().projectPoint(cal, x + p * c - q * s, z + p * s + q * c, 0).map(Math.round);
+          if (u >= 0 && v >= 0 && u < cal.w && v < cal.h && cls[v * cal.w + u] === CODE[color]) n++;
+        }
+        if (n > best.n || (n === best.n && Math.abs(yaw) < Math.abs(best.yaw))) best = { yaw, n };
+      }
+      return best.yaw;
     }
 
     // Pixels of a found zone are ignored for its own colour, so only a cube standing on or above it is left.
@@ -339,34 +453,54 @@
       return best.e;
     }
 
+    const toward = (p, z, by) => (by ? { ...p, x: p.x + by * (z.x - p.x), z: p.z + by * (z.z - p.z) } : p);
+    // Where a cube of this height would seem to be if its apparent size were taken at face value.
+    function apparent(c, u, v) {
+      const [h, , off] = c.k.x, y = (x) => Math.log(depthOf(cal, onPlane(cal, u, v, x)));
+      return h + off / ((y(h + 1e-3) - y(h)) / 1e-3);
+    }
+    const settled = (u, v) => ({ u: u - shift[0], v: v - shift[1] }); // pixels with the camera's drift taken out, for finish()
+    const see = (c, m, t) => { c.k = update(cal, predict(c.k, clamp(t - c.tick, [1e-3, 0.5])), m, rest); c.k.x[0] = clamp(c.k.x[0], [rest, MAX_CARRY]); c.frames.push({ i: count, t, ...m, ...settled(m.u, m.v) }); };
+
     function carried(c, color, b, hand, t) {
-      const area = areaAt(color, b.u, b.v), k = predict(c.k, Math.min(0.5, Math.max(1e-3, t - c.tick)));
-      const from = { u: b.u, v: b.v, h: clamp(k.h, [rest, MAX_CARRY]), yaw: c.yaw }, reach = 0.08 + 2 * Math.sqrt(k.a);
-      const fit3 = profileHeights(cal, area, from, c.edge, Math.max(rest, from.h - reach), Math.min(MAX_CARRY, from.h + reach)), sure = fit3.sd < 0.04;
-      c.k = correct(k, fit3.h, fit3.sd ** 2 + NOISE.fit ** 2);
-      if (hand && sure) {
-        ratios.push(clamp(depthOf(cal, onPlane(cal, b.u, b.v, fit3.h)) / (hand.raw + hand.tipZ), SCALE));
-        scale = med(ratios.slice(-45)); // a median: single misread hands do not move it
-        scaleKnown = ratios.length > 4;
-      }
-      c.k.h = clamp(c.k.h, [rest, MAX_CARRY]);
-      const q = fit3.near(c.k.h);
+      const area = areaAt(color, b.u, b.v), k = predict(c.k, clamp(t - c.tick, [1e-3, 0.5])), seem = apparent({ k }, b.u, b.v);
+      const from = { u: b.u, v: b.v, h: clamp(seem, [rest, MAX_CARRY]), yaw: c.yaw }, reach = 0.08 + 2 * Math.sqrt(k.P[0][0]);
+      const fit3 = profileHeights(cal, area, from, c.edge, Math.max(rest, from.h - reach), Math.min(MAX_CARRY, from.h + reach));
+      const depth = (h) => depthOf(cal, onPlane(cal, b.u, b.v, h)), at = depth(fit3.h);
+      see(c, { u: b.u, v: b.v, cube: at, cubeSd: Math.abs(Math.log(depth(fit3.h + 1e-3) / at)) * 1e3 * fit3.sd, hand: hand && hand.raw + hand.tipZ }, t);
+      const q = fit3.near(apparent(c, b.u, b.v));
       c.yaw = q.yaw;
-      return { ...onPlane(cal, q.u, q.v, c.k.h), sd: Math.sqrt(c.k.a), source: 'size', q };
+      Object.assign(c.frames.at(-1), { ...settled(q.u, q.v), yaw: q.yaw });
+      return { ...onPlane(cal, q.u, q.v, c.k.x[0]), sd: Math.sqrt(c.k.P[0][0]), source: 'size', q };
     }
 
     // In the hand but out of sight: it moves with the fingers. At its own zone (where paper and cube share a colour) it
     // is being put down, so it sinks onto the zone instead of hanging where it was last seen.
-    const overZone = (c, color) => zones[color] && [rest, c.k.h].some((h) => dxz(onPlane(cal, ...c.uv, h), zones[color]) < o.zone);
+    const overZone = (c, color) => zones[color] && [rest, c.k.x[0]].some((h) => dxz(onPlane(cal, ...c.uv, h), zones[color]) < o.zone);
     function followHidden(c, color, hands, t) {
-      const hand = handAt(hands, ...c.uv), z = zones[color];
-      c.tick = t;
+      const hand = handAt(hands, ...c.uv), z = zones[color], was = c.k.x[0];
       const down = overZone(c, color); // the hand may leave now; the cube stays
       if (hand && c.grab && !down) c.uv = [hand.grip[0] + c.grab[0], hand.grip[1] + c.grab[1]];
+      see(c, { u: c.uv[0], v: c.uv[1], hidden: true, hand: hand && c.grab && hand.raw + hand.tipZ }, t);
       const ease = down ? 1 - Math.exp(-dt / SINK_S) : 0;
-      c.k = { ...c.k, h: c.k.h + ease * (rest - c.k.h), v: 0 };
-      const p = onPlane(cal, ...c.uv, c.k.h);
-      c.pos = { x: p.x + (ease ? 0.5 : 0) * (z ? z.x - p.x : 0), z: p.z + (ease ? 0.5 : 0) * (z ? z.z - p.z : 0), h: c.k.h, source: 'held' };
+      if (down) { c.k.x[0] = Math.min(c.k.x[0], hand ? was : was + ease * (rest - was)); c.k.x[1] = Math.min(0, c.k.x[1]); }
+      c.sunk = down ? (c.sunk || 0) + dt : 0;
+      const m = c.frames.at(-1), onto = 1 - Math.exp(-c.sunk / SINK_S);
+      if (down) Object.assign(m, { at: c.k.x[0], rest: NOISE.sink, onto, zone: z }); // for finish(): it was going down here
+      c.tick = t;
+      const p = toward(onPlane(cal, ...c.uv, c.k.x[0]), z, onto);
+      c.pos = { ...(within(p) ? p : c.pos), source: 'held' }; // outside the watched area: not believed, the last place stays
+    }
+
+    // The last carry is over: it ended on the table, at p.
+    function land(c, p, basis, t) {
+      if (!c.frames.length) return;
+      for (const m of c.frames) if (basis === 'seen' && t - m.t < STILL_S) Object.assign(m, { at: rest, rest: NOISE.rest });
+      const [u, v] = L().projectPoint(cal, p.x, p.z, rest);
+      c.frames.push({ i: count, t: t + 1e-3, ...settled(u, v), rest: basis === 'seen' ? NOISE.rest : 0.01, end: true });
+      c.runs.push(c.frames);
+      c.frames = [];
+      if (c.k.x[3]) handScale = 0.5 * (handScale + c.k.x[3]);
     }
 
     const within = (p) => Math.abs(p.x) <= o.reach && Math.abs(p.z) <= o.reach;
@@ -377,7 +511,8 @@
       const placed = inZone(color, p), inferred = basis === 'not seen' || basis === 'found elsewhere';
       log(t, placed ? 'place' : 'put down', color, p, { basis, ...(inferred && { inferred }), ...(placed && { position: 'zone centre' }) });
       if (basis === 'not seen') c.guess = { home: c.home, events: events.slice(c.state === 'rest' ? -2 : -1), hits: 0 }; // a real pick is not part of the guess
-      Object.assign(c, { state: placed ? 'placed' : 'rest', home: p, pos: { ...p, h: rest }, moved: 0, samples: [p], stale: false, uv: L().projectPoint(cal, p.x, p.z, rest), landed: basis, found: null });
+      if (c.state === 'carried') land(c, p, basis, t);
+      Object.assign(c, { near: [], state: placed ? 'placed' : 'rest', home: p, pos: { ...p, h: rest }, moved: 0, samples: [p], stale: false, uv: L().projectPoint(cal, p.x, p.z, rest), landed: basis, found: null });
     }
 
     // A placement nobody saw can be wrong. A cube of that colour and size lying still elsewhere for FOUND_S, not where
@@ -406,7 +541,7 @@
       if (!c) {
         const p = b && onPlane(cal, b.u, b.v, rest);
         if (!b || !within(p)) return;
-        cubes[color] = { state: 'rest', home: p, pos: p, uv: [b.u, b.v], samples: [p], moved: 0, edges: [], edge: o.cube, yaw: 0, k: startHeight(rest), tick: t, track: [], lastSeen: t, unseen: 0, guess: null, window: [] };
+        cubes[color] = { state: 'rest', home: p, pos: p, uv: [b.u, b.v], samples: [p], moved: 0, edges: [], edge: o.cube, yaw: 0, k: startState(rest), tick: t, track: [], near: [], frames: [], runs: [], lastSeen: t, unseen: 0, guess: null, window: [] };
         return;
       }
       if (c.guess && c.state === 'placed') {
@@ -433,7 +568,7 @@
         return;
       }
       const flat = onPlane(cal, b.u, b.v, rest), hand = handAt(hands, b.u, b.v);
-      Object.assign(c, { uv: [b.u, b.v], lastSeen: t, unseen: 0, stale: false });
+      Object.assign(c, { uv: [b.u, b.v], lastSeen: t, unseen: 0, sunk: 0, stale: false });
       if (c.state !== 'carried') {
         const away = dxz(flat, c.home);
         c.moved = away > MOVED && (hand || c.moved || away > 2 * MOVED) ? c.moved + 1 : 0;
@@ -444,13 +579,16 @@
           if (c.edges.length < 15) { c.edges = [...c.edges, edgeAtRest(c, color, b)]; c.edge = med(c.edges); }
           c.tick = t;
         }
+        // fingers closing on a cube that still lies there: the height is known, so this measures the hand
+        if (hand && c.state === 'rest' && dxz(flat, c.home) < STILL) c.near = [...c.near, { i: count, t, u: b.u, v: b.v, hand: hand.raw + hand.tipZ, rest: NOISE.rest }].filter((m) => t - m.t < 1);
         if (c.moved < LIFT_HITS) return;
         if (!Object.keys(zones).length) { // nothing fixed to judge by yet, so nothing is logged: it may be the camera that moved
           early.push(t);
           return void delete cubes[color];
         }
         log(t, 'grasp', color, c.home);
-        Object.assign(c, { state: 'carried', guess: null, window: [], k: startHeight(rest) });
+        Object.assign(c, { state: 'carried', guess: null, window: [], k: startState(rest, handScale), frames: [], tick: c.near[0]?.t ?? c.tick });
+        for (const m of c.near) { see(c, m, m.t); c.tick = m.t; }
       }
       c.window = [...c.window, { t, flat }].filter((w) => t - w.t <= STILL_S + 0.1);
       const still = t - c.window[0].t >= STILL_S && c.window.every((w) => dxz(w.flat, flat) < STILL);
@@ -458,7 +596,7 @@
       const { q, ...pos } = carried(c, color, b, hand, t);
       if (!within(pos)) return void (c.stale = true); // outside the watched area: not believed, the last place stays
       c.pos = pos;
-      if (hand) hand.k = clamp(depthOf(cal, c.pos) / (hand.raw + hand.tipZ), SCALE); // these fingers are on this cube
+      if (hand) [hand.k, hand.color] = [clamp(depthOf(cal, c.pos) / (hand.raw + hand.tipZ), SCALE), color]; // these fingers are on this cube
       c.tick = t;
       c.grab = hand ? [b.u - hand.grip[0], b.v - hand.grip[1]] : null;
       c.track.push({ t, u: q.u - shift[0], v: q.v - shift[1], ...c.pos });
@@ -468,15 +606,18 @@
     function step(img, rawHands, t) {
       dt = before === null ? 0 : Math.min(MAX_DT, Math.max(0, t - before));
       before = t;
+      count++;
       const cls = L().classMap(img, classify);
       for (let i = 0; i < n; i++) if (!watched[i]) cls[i] = 0;
       const first = COLORS.filter((c) => !zones[c]);
       const all = L().blobs(img, cls);
       followCamera(all);
+      cameraMoved = cameraMoved || jolted(img, t);
       if (cameraMoved) return state([], t); // positions would be wrong: stop until the corners are clicked again
       if (first.length) {
         for (const c of first) findZone(c, all.filter((b) => b.cls === CODE[c]));
         refineOnZones();
+        for (const [c, z] of Object.entries(zones)) if (z.yaw === undefined) z.yaw = zoneYaw(cls, c, z);
       }
       view = { img, raw: cls.slice(), cls };
       hideZones(cls);
@@ -488,19 +629,58 @@
       return state(hands, t);
     }
 
+    // A hand on a cube is as far away as the cube. Any other has the usual size, but cannot be inside the table, and lies
+    // on it when it has not moved for HANDS.stillS: nobody holds a hand that still in the air.
+    let parked = [];
+    function placeHands(hands, t) {
+      const joints = (h, k) => h.px.map((p, i) => atDepth(cal, p[0], p[1], (h.raw + h.world[i][2] - h.palmZ) * k));
+      parked = hands.map((h) => {
+        const at = [0, 1].map((k) => PALM.reduce((a, i) => a + h.px[i][k], 0) / PALM.length);
+        return parked.find((f) => Math.hypot(f.at[0] - at[0], f.at[1] - at[1]) < HANDS.still * Math.max(cal.w, cal.h)) || { at, since: t };
+      });
+      return hands.map((h, j) => {
+        let k = h.k || 1;
+        const low = (q) => Math.min(...joints(h, q).map((p) => p.h));
+        if (!h.k && (low(k) < HANDS.lie || t - parked[j].since > HANDS.stillS)) for (let i = 0; i < 4; i++) {
+          const l = low(k), d = (low(k * 1.001) - l) / (k * 0.001);
+          if (d < 0) k = clamp(k + (HANDS.lie - l) / d, SCALE);
+        }
+        return joints(h, k);
+      });
+    }
+
     function state(hands, t) {
       const held = COLORS.find((c) => cubes[c]?.state === 'carried');
       const reach = hands.length && COLORS.some((c) => cubes[c]?.state === 'rest' && handAt(hands, ...cubes[c].uv));
       return {
-        t, zones, events, scale, scaleKnown, shift, cameraMoved, phase: held ? (cubes[held].pos.h > rest + 0.03 ? 'transfer' : 'lift') : reach ? 'approach' : 'idle', held: held || null,
-        cubes: Object.fromEntries(Object.entries(cubes).map(([k, c]) => [k, { state: c.state, pos: c.pos, uv: c.uv, stale: c.stale, source: c.state === 'carried' ? c.pos.source : 'table' }])),
-        hands: hands.map((h) => h.px.map((p, i) => atDepth(cal, p[0], p[1], (h.raw + h.world[i][2] - h.palmZ) * (h.k || scale)))),
+        t, zones, events, shift, cameraMoved, phase: held ? (cubes[held].pos.h > rest + 0.03 ? 'transfer' : 'lift') : reach ? 'approach' : 'idle', held: held || null,
+        cubes: Object.fromEntries(Object.entries(cubes).map(([k, c]) => [k, { state: c.state, pos: c.pos, yaw: (c.state === 'carried' && steadyYaw(c.frames.slice(-5))) || c.yaw, uv: c.uv, stale: c.stale, source: c.state === 'carried' ? c.pos.source : 'table' }])),
+        hands: placeHands(hands, t), holding: hands.map((h) => h.color || null),
       };
     }
 
-    return { step, cal, zones, cubes, events };
+    // The camera as it stood at an earlier state: it may have drifted since.
+    const calAt = (s) => ({ ...cal, intr: { ...cal.intr, cx: centre[0] + s.shift[0], cy: centre[1] + s.shift[1] } });
+
+    // After the last frame: every carry again, now knowing how it ended. states = what step() returned, all of them, in
+    // order; the result is the same list with better heights, and each holding hand moved along with its cube.
+    function finish(states) {
+      const out = states.map((s) => ({ ...s, cubes: { ...s.cubes }, hands: s.hands.slice() })), eye = eyeOf(cal), still = calAt({ shift: [0, 0] });
+      for (const [color, c] of Object.entries(cubes)) for (const frames of [...c.runs, c.frames]) {
+        smoothCarry(still, frames, rest, handScale).forEach(([h], j) => {
+          const m = frames[j], s = out[m.i], q = s?.cubes[color];
+          if (m.end || q?.state !== 'carried') return;
+          const p = toward(onPlane(still, m.u, m.v, clamp(h, [rest, MAX_CARRY])), m.zone, m.onto), pos = { ...q.pos, ...(within(p) && p) }, by = depthOf(cal, pos) / depthOf(cal, q.pos);
+          s.cubes[color] = { ...q, pos, yaw: steadyYaw(frames.slice(Math.max(0, j - 4), j + 5)) || q.yaw };
+          s.hands = s.hands.map((hand, i) => (s.holding[i] === color ? hand.map((p) => ({ x: eye.x + by * (p.x - eye.x), z: eye.z + by * (p.z - eye.z), h: eye.h + by * (p.h - eye.h) })) : hand));
+        });
+      }
+      return steadyHands(out, eye);
+    }
+
+    return { step, finish, calAt, cal, zones, cubes, events };
   }
 
-  CR.live3d = { COLORS, DEFAULTS, classify, focalFrom, calibrate, toTable, atDepth, onPlane, depthOf, readHand, createTracker };
+  CR.live3d = { COLORS, DEFAULTS, classify, focalFrom, calibrate, toTable, atDepth, onPlane, depthOf, eyeOf, viewMatrices, readHand, createTracker };
   if (typeof module !== 'undefined') module.exports = CR;
 })();

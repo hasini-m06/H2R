@@ -11,11 +11,14 @@
   const ROBOT_ARM = 0.48; // G1 shoulder -> grasp point at full useful reach (m)
   const READY = { left: { x: 0.14, y: 0.88, z: 0.2 }, right: { x: -0.14, y: 0.88, z: 0.2 } }; // robot ready pose
   const REACH = 0.54; // targets are kept inside this distance from the robot shoulder
-  // G1 arm from core/g1.js: shoulder roll centre relative to the sim shoulder (x outward), shoulder -> elbow, and
-  // elbow -> grasp point along the forearm and toward the palm side.
-  const G1_ARM = { out: 0.041, down: 0.003, upper: 0.184, fore: 0.371, palm: 0.05 };
-  // exponential smoothing per tracked frame: heavy while still (tracking noise), light on fast motion (less lag)
-  const SMOOTH = { min: 0.12, max: 0.85, fast: 0.07 }; // weights of the new sample; fast = step (m) taken as is
+  // G1 arm from core/g1.js: shoulder roll centre relative to the sim shoulder (x outward), shoulder -> elbow, elbow -> wrist,
+  // and wrist -> grasp point along the fingers and toward the palm side.
+  const G1_ARM = { out: 0.041, down: 0.003, upper: 0.184, fore: 0.184, hand: 0.1965, palm: 0.045 };
+  const ROOM = 0.02; // m the hand target may be moved before the wrist stops copying yours
+  // One Euro filter (Casiez 2012): heavy while still (tracking noise), light on fast motion (less lag), at any frame rate.
+  // still: cut-off (Hz) at rest; fast: Hz added per unit of speed; speed: cut-off for the speed itself.
+  const SMOOTH = { point: { still: 0.6, fast: 22, speed: 1 }, direction: { still: 0.6, fast: 8, speed: 1 }, palm: { still: 0.6, fast: 0.5, speed: 1 }, share: { still: 0.5, fast: 0, speed: 1 } }; // in m; the rest for unit vectors
+  const HAND_HOLD = 0.4; // s the wrist and fingers keep their pose when the hand detector loses the hand
   const HAND_GAP = 0.11; // m between the two hand targets, so the hands do not pass through each other
   // hand targets beside the torso are moved in front of it: within x of the midline to at least z, and a hand that
   // has crossed inboard of its own shoulder comes forward by as much as it has crossed (up to front), so the
@@ -46,9 +49,9 @@
   const UP_RATE = 0.05, LENGTH_AVG = 0.05; // per tracked frame
   const TORSO_LEAN = 8 * (Math.PI / 180); // the tracker tips an upright torso this much away from the camera
   const MAX_TILT = 40 * (Math.PI / 180); // of the camera; more is a bent body or a bad guess
-  // m: search step, trust in the bone length, trust in the expected depth of elbow and wrist. A wrist is expected at 0.3 of
-  // what the tracker says plus 3.5 cm toward the camera (fitted on six clips of one person, checked on a second).
-  const DEPTH = { step: 0.005, length: 0.02, elbow: 0.046, wrist: 0.067, share: 0.3, reach: -0.035 };
+  // m: search step, trust in the bone length, trust in the expected depth of elbow and wrist. A wrist is expected at 0.55 of
+  // what the tracker says plus 5 cm toward the camera (fitted with tools/human_arm_eval on five clips of one person).
+  const DEPTH = { step: 0.005, length: 0.035, elbow: 0.046, wrist: 0.04, share: 0.55, reach: -0.05 };
   const COORDS = ['x', 'y', 'z'];
   const unit3 = (v) => { const n = Math.hypot(...v) || 1; return v.map((c) => c / n); };
 
@@ -94,7 +97,7 @@
   function createBody() {
     const lengths = { left: {}, right: {} };
     let up = null;
-    return (raw, image, size) => {
+    function look(raw, image, size) {
       if (!raw || !image || ![11, 12, 13, 14, 15, 16, 23, 24].every((i) => raw[i] && image[i])) return raw;
       const mid = (i, j) => COORDS.map((k) => (raw[i][k] + raw[j][k]) / 2), hips = mid(23, 24), t = mid(11, 12).map((v, i) => v - hips[i]);
       const tall = Math.hypot(t[1], t[2]), pitch = Math.min(MAX_TILT, Math.max(-MAX_TILT, Math.atan2(t[2], -t[1]) + TORSO_LEAN));
@@ -104,8 +107,11 @@
       const line = COORDS.map((k) => world[11][k] - world[12][k]), along = line.reduce((a, v, i) => a + v * up[i], 0);
       const x = unit3(line.map((v, i) => v - along * up[i])), y = up.map((v) => -v), z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
       const on = (p, a) => p.x * a[0] + p.y * a[1] + p.z * a[2];
-      return world.map((p) => ({ ...p, x: on(p, x), y: on(p, y), z: on(p, z) }));
-    };
+      look.turn = (p) => ({ ...p, x: on(p, x), y: on(p, y), z: on(p, z) });
+      return world.map(look.turn);
+    }
+    look.turn = (p) => p; // camera -> your torso, as of the last frame; also for hand landmarks
+    return look;
   }
 
   function armGeometry(world, side) {
@@ -164,15 +170,26 @@
 
   const unit = (v) => { const n = len(v) || 1; return { x: v.x / n, y: v.y / n, z: v.z / n }; };
 
-  // One arm's robot hand target: the G1's own segment lengths along your upper arm and forearm.
-  function retargetArm(world, calib, side) {
-    const g = armGeometry(world, side);
-    if (!g || !calib || !calib[side]) return null;
+  // One arm's robot hand target: the G1's own segment lengths along your upper arm, forearm and hand.
+  // hand = { finger, palm } directions; without it the wrist is straight and the palm faces inward.
+  function reachOf(g, side, hand) {
     const u = unit(toRobotDelta(sub(g.elbow, g.shoulder))), f = unit(toRobotDelta(sub(g.wrist, g.elbow)));
     const s = R().SHOULDER[side], out = Math.sign(s.x), A = G1_ARM;
-    const palm = unit({ x: -out + out * f.x * f.x, y: out * f.x * f.y, z: out * f.x * f.z }); // inward, square to the forearm
-    const at = (k) => s[k] + A.upper * u[k] + A.fore * f[k] + A.palm * palm[k];
-    return clampTarget(side, { x: at('x') + out * A.out, y: at('y') - A.down, z: at('z') });
+    const { finger, palm } = hand || { finger: f, palm: unit({ x: -out + out * f.x * f.x, y: out * f.x * f.y, z: out * f.x * f.z }) }; // inward, square to the forearm
+    const at = (k) => s[k] + A.upper * u[k] + A.fore * f[k] + A.hand * finger[k] + A.palm * palm[k];
+    return { x: at('x') + out * A.out, y: at('y') - A.down, z: at('z') };
+  }
+  function retargetArm(world, calib, side, hand, share = 1) {
+    const g = armGeometry(world, side);
+    if (!g || !calib || !calib[side]) return null;
+    const straight = reachOf(g, side), bent = hand && share > 0 ? reachOf(g, side, hand) : straight, mix = (k) => straight[k] + share * (bent[k] - straight[k]);
+    return clampTarget(side, { x: mix('x'), y: mix('y'), z: mix('z') });
+  }
+  // How far (0..1) the wrist can copy yours: not at all where the table or the chest already moves the hand, because
+  // bending the wrist there would push the elbow off your pose instead.
+  function wristRoom(world, side, hand) {
+    const g = armGeometry(world, side), p = reachOf(g, side, hand), moved = len(sub(clampTarget(side, p), p));
+    return Math.min(1, Math.max(0, 1.5 - moved / ROOM));
   }
 
   // An arm is followed only while its shoulder, elbow and wrist are actually in view (image-landmark visibility).
@@ -257,12 +274,13 @@
   // keep / keepBin: once chosen, a cube or bin stays chosen until you are clearly elsewhere (no flicker between two);
   // switchBy: another cube takes over when it is this much nearer; dwell: s your hand must stay slow near a cube before the
   // robot goes down, so a cube you only pass over is not taken (slow: m your hand may be ahead of its own 0.25 s average).
-  const ASSIST = { pick: 0.1, keep: 0.14, switchBy: 0.015, dwell: 0.25, slow: 0.02, average: 0.25, place: 0.12, keepBin: 0.16, hover: 0.07, centred: 0.008, closeY: 0.005, releaseXZ: 0.015 }; // m
+  // nudged: a cube that slid this far while the hand came down is being pushed, not picked.
+  const ASSIST = { pick: 0.1, keep: 0.14, switchBy: 0.015, dwell: 0.25, slow: 0.05, nudged: 0.05, average: 0.25, place: 0.12, keepBin: 0.16, hover: 0.07, centred: 0.008, closeY: 0.005, releaseXZ: 0.015 }; // m
   // Two cubes about equally near: the robot waits longer (up to `wait` s) before it goes down, so you can see its marker
   // and steer. Depth counts half when choosing, since one camera gets it wrong by ~10 cm. Together they halve wrong picks.
   const UNSURE = { wait: 0.8, margin: 0.08, depth: 0.5 };
   const HOLD_LOST = 1; // s an arm keeps its place when tracking drops out; one that holds a cube waits for you
-  const PACE = { free: { v: 0.8, a: 8 }, held: { v: 0.6, a: 4 } }; // commanded hand motion (m/s, m/s^2), gentler with a cube in the fingers
+  const PACE = { free: { v: 0.45, a: 2.5 }, held: { v: 0.35, a: 1.8 } }; // commanded hand motion (m/s, m/s^2), gentler with a cube in the fingers
   // The command also never asks a joint for more than this share of its top speed: when joints saturate one by one the
   // hand swings off its line, even down through the table with a cube under it.
   const JOINT_SHARE = 0.9;
@@ -281,26 +299,30 @@
   }
 
   function createPilot() {
-    const arms = Object.fromEntries(['left', 'right'].map((side) => [side, { user: null, seenAt: -Infinity, move: null, lock: null, since: 0, over: false, grip: 0, up: null }]));
+    const arms = Object.fromEntries(['left', 'right'].map((side) => [side, { user: null, steady: null, seenAt: -Infinity, move: null, lock: null, since: 0, over: false, grip: 0, up: null }]));
     let table = null, driver = null, tableAt = -Infinity;
+    const steadyTable = createSmoother(SMOOTH.point);
 
     // One tracked frame. raw: this hand's target, or null when it was not seen. Table mode: call it for the driving hand only.
     function track(mode, side, raw, t) {
       const A = arms[side];
       if (mode === 'table') {
         if (!raw) return; // the last point is kept for HOLD_LOST
-        table = smooth(table, raw);
+        table = steadyTable(raw, t);
         tableAt = t;
         driver = side;
       } else if (raw) {
-        A.user = smooth(A.user, raw);
+        if (!A.user || !A.steady) A.steady = createSmoother(SMOOTH.point);
+        A.user = A.steady(raw, t);
         A.seenAt = t;
       }
     }
 
     function chooseCube(A, user, world) {
       // a cube that is falling or still settling (e.g. just let go over its bin) is not grabbed again
-      const free = world.cubes.filter((c) => !c.heldBy && c.resting && c.pos.y > W().TABLE.top && !W().cubeInBin(world, c) && user.y < c.pos.y + 0.2);
+      // the one it is going down for may move: the fingers brush it
+      const still = (c) => c.resting || (A.committed && c.color === A.lock);
+      const free = world.cubes.filter((c) => !c.heldBy && still(c) && c.pos.y > W().TABLE.top && !W().cubeInBin(world, c) && user.y < c.pos.y + 0.2);
       const aim = (c) => Math.hypot(user.x - c.pos.x, UNSURE.depth * (user.z - c.pos.z));
       const [near, next] = free.map((c) => ({ c, d: aim(c) })).sort((a, b) => a.d - b.d), mine = free.find((c) => c.color === A.lock);
       A.unsure = next && next.d < ASSIST.keep ? Math.max(0, 1 - (next.d - near.d) / UNSURE.margin) : 0;
@@ -330,12 +352,14 @@
       if (passing || (cube ? cube.color : null) !== A.lock) [A.lock, A.since] = [cube ? cube.color : null, world.t];
       if (!cube) return { target: { ...user, y: Math.max(user.y, hoverY) }, grip: 0, stage: 'move', cube: null }; // high enough not to shove cubes
       if (passing) return { target: { ...user, y: Math.max(user.y, hoverY) }, grip: 0, stage: 'over', cube: cube.color };
+      if (!A.committed) A.from = { x: cube.pos.x, z: cube.pos.z };
+      if (xzDist(cube.pos, A.from) > ASSIST.nudged) A.retry = true; // the hand is pushing it along: lift and come down on it again
       if (closed.missed) A.retry = true; // the fingers met with nothing in them: open, go back up, try again
-      if (A.retry && ee.y > hoverY - 0.01 && closed.amount < 0.2) A.retry = false;
+      if (A.retry && ee.y > hoverY - 0.01 && closed.amount < 0.5) A.retry = false;
       const centred = xzDist(ee, cube.pos) < ASSIST.centred * (ee.y < hoverY - 0.02 ? 1.5 : 1);
       const down = !A.retry && centred && world.t - A.since > ASSIST.dwell + UNSURE.wait * A.unsure;
-      const grip = down && Math.abs(ee.y - cube.pos.y) < ASSIST.closeY ? 1 : 0;
-      return { target: { x: cube.pos.x, y: down ? cube.pos.y : hoverY, z: cube.pos.z }, grip, stage: grip ? 'grip' : down ? 'down' : 'over', cube: cube.color, unsure: A.unsure > 0.3 };
+      const grip = down && Math.abs(ee.y - cube.pos.y) < ASSIST.closeY ? 1 : R().openGrip(cube.pos, world.cubes.map((c) => c.pos));
+      return { target: { x: cube.pos.x, y: down ? cube.pos.y : hoverY, z: cube.pos.z }, grip, stage: grip === 1 ? 'grip' : down ? 'down' : 'over', cube: cube.color, unsure: A.unsure > 0.3 };
     }
 
     // No assist: you aim. In table mode your hand has no height, so a pinch lowers the robot hand, closes it, and lifts.
@@ -385,10 +409,73 @@
     return { upper: toRobotDelta(sub(g.elbow, g.shoulder)), fore: toRobotDelta(sub(g.wrist, g.elbow)) };
   }
 
-  function smooth(prev, next) {
-    if (!prev) return next;
-    const a = Math.min(SMOOTH.max, Math.max(SMOOTH.min, len(sub(next, prev)) / SMOOTH.fast));
-    return { x: prev.x + a * (next.x - prev.x), y: prev.y + a * (next.y - prev.y), z: prev.z + a * (next.z - prev.z) };
+  // Your hand from its 21 world landmarks (already turned like the body): where the fingers point and the palm faces, square
+  // to each other, in the robot frame; and how far each finger is bent (radians, knuckle to tip; the thumb: 0 = out, 1 = across).
+  const FINGERS = { index: 5, middle: 9, ring: 13, pinky: 17 };
+  function handPose(lm, side) {
+    const to = (a, b) => toRobotDelta(sub(lm[b], lm[a])), dot = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+    const turn = (a, b) => Math.acos(Math.min(1, Math.max(-1, dot(unit(a), unit(b))))), s = side === 'left' ? -1 : 1;
+    const finger = unit(to(0, 9)), a = to(0, 5), b = to(0, 17);
+    const n = { x: s * (a.y * b.z - a.z * b.y), y: s * (a.z * b.x - a.x * b.z), z: s * (a.x * b.y - a.y * b.x) }, along = dot(n, finger);
+    const palm = unit({ x: n.x - along * finger.x, y: n.y - along * finger.y, z: n.z - along * finger.z });
+    const curl = Object.fromEntries(Object.entries(FINGERS).map(([name, k]) => [name, turn(to(0, k), to(k, k + 1)) + turn(to(k, k + 1), to(k + 1, k + 3))]));
+    // the thumb tip next to the index knuckle = out, at the pinky knuckle = across the palm
+    const wide = len(to(17, 5)) || 1, reach = dot(to(5, 4), unit(to(5, 17)));
+    return { finger, palm, curl: { ...curl, thumb: Math.min(1, Math.max(0, reach / wide)) } };
+  }
+
+  // "Copy my arms": createMimic() -> track(raw pose, image, hands, size, t), one tracked frame -> for each side
+  // { source: 'arm' | 'hand' | null, target, hint: { upper, fore, finger, palm, curl }, hand: its image landmarks }.
+  // The full pose arm leads when the elbow is inside the picture (the robot copies both segments), else the hand detector
+  // (works when the camera sees only head, shoulders and hands), else nothing. hands = { landmarks, worldLandmarks }.
+  function createMimic() {
+    const body = createBody(), steady = { left: {}, right: {} }, last = {};
+    const settle = (side, part, v, t) => (steady[side][part] = steady[side][part] || createSmoother(SMOOTH[part] || SMOOTH.direction))(v, t);
+    const mimic = { world: null, calib: defaultCalib(), track };
+    function track(raw, image, hands, size, t) {
+      const world = (mimic.world = raw ? body(raw, image, size) : null), out = {}, byHand = assignHands(world && image, hands.landmarks);
+      for (const side of R().ARMS) {
+        const hand = byHand[side], seen = !!world && armVisible(image, side);
+        const lm = hand && hands.worldLandmarks && hands.worldLandmarks[hands.landmarks.indexOf(hand)];
+        if (seen) mimic.calib = refineLength(mimic.calib, world, side);
+        if (seen && lm) last[side] = { t, pose: handPose(lm.map(body.turn), side) };
+        const pose = seen && last[side] && t - last[side].t < HAND_HOLD ? last[side].pose : null; // a blink of the hand detector does not flick the wrist
+        const hint = seen ? armHint(world, side) : null;
+        if (hint) for (const k of ['upper', 'fore']) hint[k] = settle(side, k, unit(hint[k]), t);
+        if (pose) for (const k of ['finger', 'palm', 'curl']) hint[k] = settle(side, k, pose[k], t);
+        if (pose) hint.share = settle(side, 'share', { at: wristRoom(world, side, hint) }, t).at;
+        const target = seen ? retargetArm(world, mimic.calib, side, pose && hint, pose ? hint.share : 0) : hand ? handTarget(image, hand, side, size, mimic.calib) : null;
+        out[side] = { source: seen ? 'arm' : target ? 'hand' : null, target, hint, hand };
+      }
+      return out;
+    }
+    return mimic;
+  }
+
+  // The hints as drawn: only an arm that is moving freely copies your wrist and fingers. One that is over a cube, or holds
+  // it, keeps the grasp posture (just the two arm directions), which is what fits the fingers around the cube.
+  function freeHands(hints, doing) {
+    return Object.fromEntries(R().ARMS.map((side) => {
+      const h = hints[side];
+      return [side, h && doing && doing[side].stage !== 'move' ? { upper: h.upper, fore: h.fore } : h];
+    }));
+  }
+
+  // createSmoother(kind) -> (next, t seconds) -> smoothed copy of next, a flat object of numbers.
+  function createSmoother({ still, fast, speed }) {
+    let last = null;
+    const weight = (hz, dt) => 1 / (1 + 1 / (2 * Math.PI * hz * dt));
+    return (next, t) => {
+      const keys = Object.keys(next), dt = last ? t - last.t : Infinity;
+      if (dt <= 0) return last.at;
+      if (dt > HOLD_LOST) last = { t, at: next, vel: Object.fromEntries(keys.map((k) => [k, 0])) };
+      else {
+        const v = weight(speed, dt), vel = Object.fromEntries(keys.map((k) => [k, last.vel[k] + v * ((next[k] - last.at[k]) / dt - last.vel[k])]));
+        const a = weight(still + fast * Math.hypot(...keys.map((k) => vel[k])), dt);
+        last = { t, vel, at: Object.fromEntries(keys.map((k) => [k, last.at[k] + a * (next[k] - last.at[k])])) };
+      }
+      return last.at;
+    };
   }
 
   // Grip from a pinch value (thumb-index gap / hand size) with hysteresis; null pinch keeps the last state.
@@ -418,6 +505,6 @@
     return { getAction, get_action: getAction, set, targets, modelCard: { name: 'human-arm teleoperation', learned: false } };
   }
 
-  CR.teleop = { createBody, POSE, READY, REACH, ROBOT_ARM, HAND_GAP, separate, calibrate, defaultCalib, refineLength, retargetArm, armHint, armVisible, restTarget, assignHands, handTarget, createPilot, ASSIST, tableTarget, TABLE_MAP, clampTarget, smooth, gripFrom, createTeleopPolicy, armGeometry };
+  CR.teleop = { createBody, createMimic, freeHands, handPose, createSmoother, SMOOTH, POSE, READY, REACH, ROBOT_ARM, HAND_GAP, separate, calibrate, defaultCalib, refineLength, retargetArm, armHint, armVisible, restTarget, assignHands, handTarget, createPilot, ASSIST, tableTarget, TABLE_MAP, clampTarget, gripFrom, createTeleopPolicy, armGeometry };
   if (typeof module !== 'undefined') module.exports = CR;
 })();

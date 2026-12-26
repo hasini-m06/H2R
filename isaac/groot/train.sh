@@ -27,6 +27,8 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 # never `uv run` here: it would sync Isaac-GR00T/.venv
 "$PY" "$HERE/validate_dataset.py" "$DATA/train" --test "$DATA/test"
 
+(cd "$HERE" && "$PY" g1_sort_config.py --trim-stats "$DATA/train")
+
 # DIT_BLOCKS: DiT blocks to train as well (accuracy). Probed once and stored beside OUT, so every model
 # of a run uses the same recipe; falls back to 0 (projector only) only if 20 steps run out of GPU memory.
 recipe="$(dirname "$OUT")/dit_blocks"
@@ -48,6 +50,12 @@ if [ ! -f "$recipe" ]; then
 fi
 export GROOT_DIT_BLOCKS="$(cat "$recipe")"
 echo "train.sh: DiT blocks trained: $GROOT_DIT_BLOCKS"
+
+# resuming writes today's config beside weights trained for another action layout, and the client cannot tell
+last="$(ls -d "$OUT"/checkpoint-* 2>/dev/null | sort -V | tail -n 1 || true)"
+if [ -n "$last" ]; then
+  (cd "$HERE" && "$PY" g1_sort_config.py --same-actions "$last") || die "$last was trained with another action layout; use a new OUT"
+fi
 
 mkdir -p "$OUT"
 git -C "$GROOT_REPO" rev-parse HEAD > "$OUT/gr00t_ref.txt"

@@ -68,12 +68,13 @@ test('servo: the robot arm and the planner share one servo, and an arm can start
 // ---- 2. compliant, friction-limited grasp ----
 test('grasp hold: in steady transport the cube lags the grip point < 5 mm and sags < 3 mm', () => {
   const ep = CR.runner.createEpisode(1847, ZERO);
-  let lag = 0, sag = 0, samples = 0, prev = null;
+  let lag = 0, sag = 0, samples = 0, prev = null, last = null;
   while (!ep.done) {
     CR.runner.stepEpisode(ep);
     const c = ep.world.cubes.find((x) => RB.ARMS.includes(x.heldBy));
-    if (!c || !ep.grasps[c.color].lifted || ep.robot.grip[c.heldBy] < 0.95) { prev = null; continue; }
-    const hand = ep.world.hands.find((h) => h.arm === c.heldBy).vel, o = c.grip.offset, ee = RB.fk(c.heldBy, ep.robot.q[c.heldBy]).ee;
+    if (!c || !ep.grasps[c.color].lifted || ep.robot.grip[c.heldBy] < 0.95) { prev = last = null; continue; }
+    const o = c.grip.offset, ee = RB.fk(c.heldBy, ep.robot.q[c.heldBy]).ee, from = last || ee, hand = ['x', 'y', 'z'].map((k) => (ee[k] - from[k]) / DT);
+    last = ee;
     const accel = prev ? Math.hypot(...hand.map((v, i) => (v - prev[i]) / DT)) : Infinity;
     prev = hand.slice();
     if (accel > 1) continue; // steady state: the hand is not accelerating
@@ -134,27 +135,74 @@ test('bumpGrasp releases the cube with an impulse and logs a bump', () => {
   assert.ok(cube.vel[1] > 0.3, 'the bump pops it upward');
 });
 
-// ---- 3. the hand collides with free cubes ----
-test('hand collider pushes a resting free cube sideways; the cube is not held', () => {
-  const w = W.makeWorld(1), cube = w.cubes[0];
-  const start = { x: cube.pos.x - 0.12, y: cube.pos.y - CR.grasp.HAND.up, z: cube.pos.z };
-  const vel = [0.4, 0, 0], x0 = cube.pos.x;
-  for (let i = 0; i < 40; i++) {
-    w.hands = [{ arm: 'left', pos: { x: start.x + vel[0] * i * DT, y: start.y, z: start.z }, vel }];
-    W.stepWorld(w, DT);
-  }
-  assert.ok(cube.pos.x - x0 > 0.05, `pushed ${cube.pos.x - x0} m`);
-  assert.equal(cube.heldBy, null);
-  assert.ok(Math.abs(cube.pos.y - (W.TABLE.top + W.CUBE / 2)) < 0.003, 'it slides on the table, it is not launched');
+// ---- 3. arms and hands are solid ----
+// Drives one hand's grasp point in a straight line at 0.4 m/s with the real servo, contact and cube steps.
+function drive(ep, arm, from, to, onStep = () => {}) {
+  const goal = homeGoal();
+  scripted(ep, goal);
+  const go = (p) => { goal.q[arm] = RB.ik(arm, p).q; ep.queue = []; CR.runner.stepEpisode(ep); onStep(ep); };
+  for (let i = 0; i < 90; i++) go({ ...from, y: 0.92 });
+  for (let i = 0; i < 60; i++) go(from);
+  const n = Math.ceil(Math.hypot(to.x - from.x, to.y - from.y, to.z - from.z) / (0.4 * DT));
+  for (let i = 1; i <= n + 60; i++) { const k = Math.min(1, i / n); go({ x: from.x + (to.x - from.x) * k, y: from.y + (to.y - from.y) * k, z: from.z + (to.z - from.z) * k }); }
+  return RB.fk(arm, ep.robot.q[arm]).ee;
+}
+const CLEAR = { red: { x: -0.18, z: 0.19 }, blue: { x: -0.08, z: 0.19 }, yellow: { x: -0.18, z: 0.26 } }; // out of the left hand's way
+const solidEpisode = (cubes = CLEAR) => CR.runner.createEpisode(1847, { ...ZERO, layout: { cubes }, maxTime: 60 });
+// Deepest overlap (m) of any arm sphere with the table and bin walls.
+function overlap(ep) {
+  let worst = 0;
+  for (const arm of RB.ARMS) for (const { p, r } of ep.body.spheres[arm]) for (const b of CR.physics.statics(ep.world)) worst = Math.max(worst, -CR.handPhysics.boxGap(p, r, b.c, b.h).gap);
+  return worst;
+}
+
+test('solid hand: driven at a bin, it stops at the front wall instead of going through', () => {
+  const ep = solidEpisode(), bin = ep.world.bins[2];
+  let worst = 0;
+  const ee = drive(ep, 'left', { x: bin.x, y: 0.79, z: 0.2 }, { x: bin.x, y: 0.79, z: bin.z }, (e) => { worst = Math.max(worst, overlap(e)); });
+  assert.ok(ee.z < bin.z - 0.05 || ee.y > 0.8, `went through to z ${ee.z} at y ${ee.y}`); // it may slide up and over, never through
+  assert.ok(worst < 0.003, `overlap ${worst * 1000} mm`);
+  assert.ok(ep.body.spheres.left.every(({ p }) => p[1] > W.TABLE.top + W.BIN.height || p[2] < bin.z - W.BIN.inner), 'no part of the hand is inside the bin');
 });
 
-test('hand collider leaves a cube alone when the palm passes over it', () => {
-  const w = W.makeWorld(1), cube = w.cubes[0], p0 = { ...cube.pos };
-  for (let i = 0; i < 60; i++) {
-    w.hands = [{ arm: 'left', pos: { x: p0.x - 0.1 + 0.4 * i * DT, y: p0.y, z: p0.z }, vel: [0.4, 0, 0] }]; // grasp point at cube height
-    W.stepWorld(w, DT);
+test('solid hand: driven down into a bin or the table, it stops on top', () => {
+  for (const [name, x, z] of [['bin', 0.16, W.BIN.z], ['table', 0.16, 0.2]]) {
+    const ep = solidEpisode();
+    let worst = 0;
+    const ee = drive(ep, 'left', { x, y: 0.9, z }, { x, y: 0.68, z }, (e) => { worst = Math.max(worst, overlap(e)); });
+    assert.ok(ee.y > (name === 'bin' ? W.TABLE.top + 0.04 : W.TABLE.top), `${name}: stopped at y ${ee.y}`);
+    assert.ok(worst < 0.003, `${name}: overlap ${worst * 1000} mm`);
   }
-  assert.ok(Math.hypot(cube.pos.x - p0.x, cube.pos.z - p0.z) < 0.001, 'palm is 3.3 cm above the grasp point, so it clears a cube top');
+});
+
+test('solid hand: sweeping through a free cube pushes it along the table, not held and not launched', () => {
+  const ep = solidEpisode({ ...CLEAR, blue: { x: 0.08, z: 0.2 } }), cube = ep.world.cubes.find((c) => c.color === 'blue');
+  let top = 0;
+  drive(ep, 'left', { x: 0.24, y: 0.79, z: 0.2 }, { x: 0.03, y: 0.79, z: 0.2 }, () => { top = Math.max(top, cube.pos.y); });
+  assert.ok(cube.pos.x < 0.06, `cube at x ${cube.pos.x}`);
+  assert.equal(cube.heldBy, null);
+  assert.ok(top < W.TABLE.top + W.CUBE, `cube rose to ${top}`);
+});
+
+test('solid hand: a hand passing above a cube leaves it alone', () => {
+  const ep = solidEpisode({ ...CLEAR, blue: { x: 0.12, z: 0.2 } }), cube = ep.world.cubes.find((c) => c.color === 'blue');
+  drive(ep, 'left', { x: 0.24, y: 0.9, z: 0.2 }, { x: 0.05, y: 0.9, z: 0.2 });
+  assert.ok(Math.hypot(cube.pos.x - 0.12, cube.pos.z - 0.2) < 0.001);
+});
+
+test('solid hand: over whole episodes no arm goes into the table or a bin, and no cube is pressed into the table', () => {
+  for (const [seed, noise] of [[1847, {}], [1848, {}], [1876, STRESS]]) { // 1876: a bad aim used to press a cube 11 mm into the table
+    const ep = CR.runner.createEpisode(seed, noise);
+    let worst = 0, sunk = 0;
+    while (!ep.done) {
+      CR.runner.stepEpisode(ep);
+      worst = Math.max(worst, overlap(ep));
+      for (const c of ep.world.cubes) sunk = Math.max(sunk, W.TABLE.top + W.CUBE / 2 - c.pos.y);
+    }
+    assert.ok(ep.success, `seed ${seed}`);
+    assert.ok(sunk < 0.003, `seed ${seed}: cube ${sunk * 1000} mm into the table`);
+    assert.ok(worst < 0.003, `seed ${seed}: overlap ${worst * 1000} mm`);
+  }
 });
 
 // ---- 4. alignment ----
@@ -225,4 +273,55 @@ test('recorded dataset rows are the policy\'s own 20 Hz actions, not the blended
     if (ep.policyCalls !== calls) actions.push(...ep.lastCall.action.slice(0, CR.groot.EXEC_STEPS));
   }
   ep.rows.forEach((row, i) => assert.deepEqual(row.action, actions[i].map(round)));
+});
+
+// ---- finger motion ----
+const HP = globalThis.CR.handPhysics, FINGER_NAMES = ['thumb', 'index', 'middle', 'ring', 'pinky'];
+
+test('fingers: they speed up and brake like a real hand, never all as one, and rest on a held cube instead of trembling', () => {
+  const ep = CR.runner.createEpisode(1847), last = {}, turns = { n: 0 };
+  let apart = 0;
+  while (!ep.done) {
+    CR.runner.stepEpisode(ep);
+    for (const side of RB.ARMS) {
+      const now = ep.body.closure[side], o = last[side], held = ep.world.cubes.some((c) => c.heldBy === side);
+      apart = Math.max(apart, ...FINGER_NAMES.map((f) => Math.abs(now[f] - now.index)));
+      const v = Object.fromEntries(FINGER_NAMES.map((f) => [f, o ? (now[f] - o.at[f]) / DT : 0])), dir = o ? { ...o.dir } : {};
+      for (const f of FINGER_NAMES) {
+        assert.ok(now[f] >= 0 && now[f] <= 1 && Math.abs(v[f]) <= HP.CLOSING.vel + 1e-6, `${f} closure ${now[f]} speed ${v[f]}`);
+        // only a contact may stop a finger at once; nothing may start one at once
+        if (o && Math.abs(v[f]) > Math.abs(o.v[f])) assert.ok(Math.abs(v[f] - o.v[f]) <= 2 * HP.CLOSING.acc * DT + 1e-6, `${f} jumped to ${v[f]}`);
+        if (Math.abs(v[f]) < 0.3) continue;
+        if (held && ep.robot.grip[side] > 0.95 && dir[f] === -Math.sign(v[f])) turns.n++;
+        dir[f] = Math.sign(v[f]);
+      }
+      last[side] = { at: { ...now }, v, dir };
+    }
+  }
+  assert.ok(ep.success);
+  assert.ok(apart > 0.1, `fingers at most ${apart} apart`);
+  assert.ok(turns.n <= 15, `${turns.n} changes of direction while holding`); // about 50 before the fingers rested
+});
+
+test('fingers: copying a hand that appears, clenches and disappears never snaps them', () => {
+  const robot = RB.makeRobot(), body = HP.create(robot), world = { ...CR.world.makeWorld(1847), cubes: [] };
+  const fist = { index: 1.9, middle: 1.9, ring: 1.9, pinky: 1.9, thumb: 1 }, flat = { index: 0.2, middle: 0.2, ring: 0.2, pinky: 0.2, thumb: 0 };
+  const arm = { upper: { x: 0, y: -1, z: 0 }, fore: { x: 0, y: 0, z: 1 } };
+  const at = Object.fromEntries(RB.ARMS.map((a) => [a, RB.fk(a, robot.q[a]).ee]));
+  let was = body.q, worst = 0;
+  for (let i = 0; i < 180; i++) {
+    const curl = i < 30 ? null : i < 90 ? fist : i < 130 ? flat : null, hint = curl ? { ...arm, curl } : arm;
+    HP.step(body, world, robot, at, { left: hint, right: hint }, DT);
+    for (const n of Object.keys(body.q)) if (/proximal/.test(n)) worst = Math.max(worst, Math.abs(body.q[n] - was[n]) / DT);
+    was = body.q;
+  }
+  assert.ok(worst > 2 && worst < 8, `fastest finger joint ${worst} rad/s`);
+});
+
+test('openGrip: fingers come down bent when a bin or another cube is right behind the one to pick', () => {
+  const cube = { x: 0.1, y: 0.775, z: 0.12 };
+  assert.equal(RB.openGrip(cube, [cube]), 0);
+  assert.equal(RB.openGrip(cube, [cube, { x: 0.1, y: 0.775, z: 0.3 }]), 0);
+  assert.ok(RB.openGrip(cube, [cube, { x: 0.11, y: 0.775, z: 0.175 }]) > 0);
+  assert.ok(RB.openGrip({ ...cube, z: 0.26 }) > 0);
 });

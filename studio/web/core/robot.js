@@ -11,10 +11,10 @@
   const SHOULDER = { left: { x: 0.1002, y: 1.0643, z: -0.02 }, right: { x: -0.1002, y: 1.0643, z: -0.02 } };
   const LIMITS = { yaw: [-1.6, 1.6], pitch: [-2.4, 1.6], elbow: [0, 2.8] };
   const MAX_JOINT_VEL = 2.2; // rad/s
-  const MAX_GRIP_VEL = 5; // fraction/s
+  const MAX_GRIP_VEL = 2.5; // fraction/s
   const MAX_JOINT_ACC = 100; // rad/s^2: a G1 arm reaches full speed in ~55 ms
-  const MAX_GRIP_ACC = 120; // fraction/s^2
-  const SERVO_W = 120, GRIP_W = 100; // rad/s: critically damped PD natural frequency (Kp = w^2, Kd = 2w)
+  const MAX_GRIP_ACC = 25; // fraction/s^2
+  const SERVO_W = 120, GRIP_W = 30; // rad/s: critically damped PD natural frequency (Kp = w^2, Kd = 2w)
   const SERVO_H = 1 / 240; // s: servo integration step (w*h = 0.33, inside the stable range)
   const REST_EPS = 1e-7; // encoder resolution: an axis this close to its target and stopped is exactly there
   const JOINT_RANGES = [LIMITS.yaw, LIMITS.pitch, LIMITS.elbow]; // q order: yaw, pitch, elbow
@@ -153,8 +153,24 @@
   // The hand nearer the cube does the pick (both G1 arms reach every bin, so the far bin is never a reason to switch).
   const nearestArm = (p) => ARMS.reduce((best, arm) => (Math.hypot(p.x - SHOULDER[arm].x, p.z - SHOULDER[arm].z) < Math.hypot(p.x - SHOULDER[best].x, p.z - SHOULDER[best].z) ? arm : best));
 
+  // Finger closure for reaching down to a cube: open, or part closed when straight fingers would hit the bin, or land on another cube, behind it.
+  const FINGER_REACH = 0.08, PRESHAPE = 0.45; // m from the grasp point to open fingertips; must stay under 0.5, where a hand counts as closed
+  const BEHIND = { x: 0.05, z: 0.1 }; // m from the cube: another one within this is under the straight fingers
+  const binFront = () => CR.world.BIN.z - CR.world.BIN.inner - CR.world.BIN.wall;
+  const openGrip = (cube, cubes = []) => (cube.z + FINGER_REACH > binFront()
+    || cubes.some((c) => Math.abs(c.x - cube.x) < BEHIND.x && c.z - cube.z > 0.02 && c.z - cube.z < BEHIND.z) ? PRESHAPE : 0);
+  // The same cube as a goal for the hand on its way down, with the grip to come down with (`open`): with bent fingers it
+  // comes in along the palm, from above and outside, so the fingertips pass beside the cube instead of landing on it.
+  // ROOM: m the hand keeps from the bins for its fingers; a cube that slid against one is taken up to NEARER closer to the robot, once its place is known within SURE.
+  const ROOM = 0.035, NEARER = 0.012, SURE = 0.004, SLANT = { most: 0.03, end: 0.008 }; // m sideways; height above the cube where it is straight over it
+  function reachGoal(arm, ee, cube, cubes) {
+    if (!cube) return cube;
+    const open = openGrip(cube, cubes), aside = open ? Math.min(SLANT.most, Math.max(0, ee.y - cube.y - SLANT.end)) : 0;
+    return { ...cube, open, x: cube.x + Math.sign(SHOULDER[arm].x) * aside, z: cube.unsure > SURE ? cube.z : Math.max(cube.z - NEARER, Math.min(cube.z, binFront() - ROOM)) };
+  }
+
   CR.robot = {
-    nearestArm, L1, L2, SHOULDER, LIMITS, LAYOUT, ACTION_DIM, ARMS, MAX_JOINT_VEL, MAX_GRIP_VEL, MAX_JOINT_ACC, MAX_GRIP_ACC,
+    nearestArm, openGrip, reachGoal, L1, L2, SHOULDER, LIMITS, LAYOUT, ACTION_DIM, ARMS, MAX_JOINT_VEL, MAX_GRIP_VEL, MAX_JOINT_ACC, MAX_GRIP_ACC,
     fk, ik, homeQ, makeRobot, stepRobot, servoStep, servoArm, JOINT_SERVO, GRIP_SERVO, toward, toAction43, fromAction43, activeDims,
   };
   if (typeof module !== 'undefined') module.exports = CR;

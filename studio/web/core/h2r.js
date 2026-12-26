@@ -87,7 +87,7 @@
     const res = RN().runEpisode(layoutSeed, { ...replayOptions(targets, bins), record: true });
     const drops = res.events.filter((e) => e.type === 'drop').length;
     const pass = res.success && drops === 0;
-    return { gate: { pass, reasons: pass ? [] : [REASON.DROP], simTime: res.simTime, drops, note: 'no collision model: COLLISION cannot fire' }, result: res };
+    return { gate: { pass, reasons: pass ? [] : [REASON.DROP], simTime: res.simTime, drops, note: 'solid arms are stopped by contact, not rejected: COLLISION cannot fire' }, result: res };
   }
 
   function gateIntegrity(timestamps, rows) {

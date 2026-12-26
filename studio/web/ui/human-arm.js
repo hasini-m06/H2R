@@ -1,11 +1,9 @@
-// Human arm page: webcam -> MediaPipe Pose (shoulders, elbows, wrists) + Hand (pinch) -> CR.teleop retargeting
-// -> teleop policy -> the normal physics episode with the G1. The runner queue is cleared every sim step,
-// so the robot always chases your latest arm pose (one 60 Hz step of control lag).
+// Human arm page: webcam -> MediaPipe Pose (shoulders, elbows, wrists) + Hand (wrist, fingers, pinch), in a worker so the
+// 3D view keeps moving -> CR.teleop retargeting -> teleop policy -> the normal physics episode with the G1. The runner
+// queue is cleared every sim step, so the robot always chases your latest arm pose (one 60 Hz step of control lag).
 import { openCamera, cameraError } from './camera.js';
-import { FilesetResolver, HandLandmarker, PoseLandmarker } from '../../node_modules/@mediapipe/tasks-vision/vision_bundle.mjs';
 
 const TP = CR.teleop, RN = CR.runner, W = CR.world, R = CR.robot;
-const MP = '../node_modules/@mediapipe/tasks-vision/wasm';
 const DT = 1 / W.SIM_HZ, MAX_STEPS_PER_FRAME = 8, CALIBRATE_S = 3, TELEOP_MAX_TIME = 1e6;
 const ARM_BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24]];
 const MIN_VIS = 0.5;
@@ -13,14 +11,10 @@ const MIN_VIS = 0.5;
 const $ = (id) => document.getElementById(id);
 const video = $('video'), overlay = $('overlay'), g2 = overlay.getContext('2d');
 const state = {
-  body: TP.createBody(),
-  poseLm: null, handLm: null, lastTime: -1, world: null, image: null,
-  calib: TP.defaultCalib(), policy: null, ep: null, seed: 7001, viewer: null, acc: 0, last: 0,
+  mimic: TP.createMimic(), tracker: null, trackerReady: false, busy: false, lastTime: -1, image: null, hands: null,
+  policy: null, ep: null, seed: 7001, viewer: null, acc: 0, last: 0,
   pilot: null, doing: null, said: '', pinched: { left: false, right: false }, spaceGrip: false, restartAt: 0,
-  h2rTargetEnabled: false, h2rLastSent: 0,
 };
-
-const H2R_API = 'http://127.0.0.1:8000';
 
 CR.humanArm = state; // read-only handle so a test harness can check what the page is tracking
 
@@ -39,36 +33,29 @@ function newEpisode() {
 // ---- tracking ----
 const pinchOf = (lm) => Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y) / Math.max(1e-6, Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y));
 
-// Which arm drives each robot arm this frame: the full pose arm when the elbow is inside the picture (the robot
-// copies both segments), else the hand detector (works when the camera sees only head, shoulders and hands), else rest.
-function drive(world, image, hands) {
-  const byHand = TP.assignHands(image, hands.landmarks), size = { w: video.videoWidth || 640, h: video.videoHeight || 480 };
+// One tracked frame: what each robot arm should do. "Copy my arms" lives in core/teleop.js (createMimic).
+function drive(arms, image, size) {
   state.source = {};
   if ($('mode').value === 'table') {
     // one hand (your right if both are up) moves the robot hand over the table
-    const side = byHand.right ? 'right' : byHand.left ? 'left' : null, p = side && TP.tableTarget(image, byHand[side], size);
+    const side = arms.right.hand ? 'right' : arms.left.hand ? 'left' : null, hand = side && arms[side].hand, p = side && TP.tableTarget(image, hand, size);
     if (side) {
       state.pilot.track('table', side, p, state.ep.world.t); // your right hand drives the robot's right arm, over the whole table
-      state.pinched[side] = TP.gripFrom(pinchOf(byHand[side]), state.pinched[side]);
+      state.pinched[side] = TP.gripFrom(pinchOf(hand), state.pinched[side]);
     }
     state.source.table = p ? `your ${side} hand` : null;
-    state.ep.armHint = null;
+    state.hints = null;
     $('m-left').textContent = state.source.table ? 'table control' : 'hand not in view';
     $('m-right').textContent = state.source.table || '—';
     return;
   }
+  state.hints = {};
   for (const side of R.ARMS) {
-    const hand = byHand[side];
+    const { source, target, hint, hand } = arms[side];
     state.pinched[side] = TP.gripFrom(hand ? pinchOf(hand) : null, state.pinched[side]);
-    const seen = TP.armVisible(image, side);
-    if (seen) state.calib = TP.refineLength(state.calib, world, side);
-    const fromHand = hand && TP.handTarget(image, hand, side, size, state.calib);
-    state.source[side] = seen ? 'arm' : fromHand ? 'hand' : null;
-    const raw = seen ? TP.retargetArm(world, state.calib, side) : fromHand || null;
-    state.pilot.track('mimic', side, raw, state.ep.world.t);
-    const hint = seen && TP.armHint(world, side), prev = state.ep.armHint && state.ep.armHint[side];
-    // a hidden arm drops its hint, so the G1 render relaxes to its normal posture
-    state.ep.armHint = { ...state.ep.armHint, [side]: hint ? (prev ? { upper: TP.smooth(prev.upper, hint.upper), fore: TP.smooth(prev.fore, hint.fore) } : hint) : null };
+    state.source[side] = source;
+    state.pilot.track('mimic', side, target, state.ep.world.t);
+    state.hints[side] = hint; // a hidden arm has none, so the G1 render relaxes to its normal posture
   }
   const label = (side) => (!state.source[side] ? 'not in view' : `following ${state.source[side]}${state.doing && state.doing[side].grip ? ' · CLOSED' : ''}`);
   $('m-left').textContent = label('left');
@@ -90,70 +77,44 @@ function drawPose(image) {
   for (const i of [11, 12, 13, 14, 15, 16]) if (vis(i)) { g2.fillStyle = '#ffffff'; g2.beginPath(); g2.arc(image[i].x * w, image[i].y * h, 7, 0, 7); g2.fill(); }
 }
 
+function trackFrame({ time, pose, hand }) {
+  state.hands = hand || state.hands; // on the CPU the worker looks at the hands on every second frame only
+  state.image = pose.landmarks[0] || null;
+  const size = { w: video.videoWidth || 640, h: video.videoHeight || 480 };
+  const arms = state.mimic.track(pose.worldLandmarks[0] || null, state.image, state.hands, size, time / 1000);
+  drawPose(state.image);
+  const hips = state.image && [23, 24].every((i) => (state.image[i].visibility ?? 1) >= MIN_VIS && state.image[i].y < 1);
+  $('m-track').textContent = !state.image ? 'no body' : hips ? 'body' : 'body, hips guessed';
+  if (state.image) drive(arms, state.image, size);
+}
+
+// One frame at a time: a new one is taken when the last answer is in, so the robot never follows old pictures.
 function trackLoop() {
-  requestAnimationFrame(trackLoop); // first, so one bad frame cannot end tracking
-  if (state.poseLm && video.readyState >= 2 && video.currentTime !== state.lastTime) {
-    state.lastTime = video.currentTime;
-    const now = performance.now();
-    let pose, hands;
-    try {
-      [pose, hands] = [state.poseLm.detectForVideo(video, now), state.handLm.detectForVideo(video, now)];
-    } catch (err) {
-      console.error(err);
-      return setStatus('Tracking failed on this frame: ' + err.message);
-    }
-    state.image = pose.landmarks[0] || null;
-    state.world = pose.worldLandmarks[0] ? state.body(pose.worldLandmarks[0], state.image, { w: video.videoWidth, h: video.videoHeight }) : null; // your arms relative to your torso
-    drawPose(state.image);
-    const hips = state.image && [23, 24].every((i) => (state.image[i].visibility ?? 1) >= MIN_VIS && state.image[i].y < 1);
-    $('m-track').textContent = !state.world ? 'no body' : hips ? 'body' : 'body, hips guessed';
-    if (state.world) drive(state.world, state.image, hands);
-    sendH2rObservation(pose, hands, now);
-  }
+  requestAnimationFrame(trackLoop);
+  if (state.busy || video.readyState < 2 || video.currentTime === state.lastTime) return;
+  state.lastTime = video.currentTime;
+  state.busy = true;
+  const time = performance.now();
+  createImageBitmap(video).then((frame) => state.tracker.postMessage({ time, frame }, [frame]), (err) => heard({ data: { error: err.message } }));
 }
 
-function sendH2rObservation(pose, hands, now) {
-  if (!$('h2r-target').checked || !state.h2rTargetEnabled || now - state.h2rLastSent < 100) return;
-  const worldWrist = pose.worldLandmarks?.[0]?.[16];
-  const wrist = pose.landmarks?.[0]?.[16];
-  if (!worldWrist || !wrist) return;
-  const byHand = TP.assignHands(pose.landmarks[0], hands.landmarks);
-  const right = byHand.right;
-  let clutch = true;
-  if (right) {
-    const palm = Math.max(.025, Math.hypot(right[9].x - right[0].x, right[9].y - right[0].y));
-    const distance = (a) => Math.hypot(right[a].x - right[0].x, right[a].y - right[0].y);
-    const curl = ([8, 12, 16, 20].reduce((sum, tip) => sum + distance(tip), 0)) / (4 * palm);
-    clutch = curl < 1.35;
+function heard({ data }) {
+  if (data.ready) {
+    state.trackerReady = true;
+    return trackLoop();
   }
-  const left = byHand.left;
-  const gripperClosed = Boolean(left && pinchOf(left) < .38);
-  state.h2rLastSent = now;
-  fetch(`${H2R_API}/api/teleop/observation`, {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ wrist: [worldWrist.x, worldWrist.y, worldWrist.z], confidence: wrist.visibility ?? 0,
-      clutch, gripper_closed: gripperClosed, timestamp: Date.now() / 1000 }),
-  }).catch(() => { if ($('h2r-target').checked) $('h2r-status').textContent = 'H2R API unavailable'; });
+  state.busy = false;
+  if (data.error) {
+    console.error(data.error);
+    return setStatus(`${state.trackerReady ? 'Tracking failed on this frame' : 'Could not load the tracking models'}: ${data.error}`);
+  }
+  trackFrame(data);
 }
 
-async function checkH2rTarget() {
-  if (!$('h2r-target').checked) {
-    state.h2rTargetEnabled = false;
-    $('h2r-status').textContent = 'H2R target bridge off';
-    return;
-  }
-  try {
-    const response = await fetch(`${H2R_API}/api/status`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    state.h2rTargetEnabled = Boolean(data.teleop_enabled && !data.estop);
-    $('h2r-status').textContent = state.h2rTargetEnabled
-      ? 'H2R simulation target bridge active · hardware disabled'
-      : data.estop ? 'H2R software E-stop is latched' : 'Enable target preview in H2R workspace first';
-  } catch {
-    state.h2rTargetEnabled = false;
-    $('h2r-status').textContent = 'H2R API unavailable';
-  }
+function startTracker() {
+  state.tracker = new Worker(new URL('./desk-arm-tracker.js', import.meta.url));
+  state.tracker.onmessage = heard;
+  state.tracker.onerror = (e) => heard({ data: { error: e.message || 'the tracker did not start' } });
 }
 
 // ---- simulation ----
@@ -162,6 +123,8 @@ async function checkH2rTarget() {
 function commandArms(ep) {
   const pinched = Object.fromEntries(R.ARMS.map((side) => [side, state.pinched[side] || state.spaceGrip]));
   state.doing = state.pilot.command(ep, state.policy, { mode: $('mode').value, assist: $('assist').checked, pinched });
+  // over a cube the wrist and fingers go back to the grasp posture; everywhere else they copy yours
+  ep.armHint = state.hints && TP.freeHands(state.hints, state.doing);
   ep.targets = $('assist').checked ? R.ARMS.map((side) => state.doing[side]).filter((d) => d.cube).map((d) => ({ color: d.cube, bin: d.stage === 'carry' || d.stage === 'bin' })) : [];
 }
 
@@ -237,7 +200,7 @@ function calibrate() {
     if (left-- > 0) return setTimeout(tick, 1000);
     $('calibrate').disabled = false;
     try {
-      state.calib = TP.calibrate(state.world || []);
+      state.mimic.calib = TP.calibrate(state.mimic.world || []);
       setStatus('Calibrated. The robot arm copies where your hand is relative to your shoulder: reach forward and down to the cubes. Pinch to grab, open to release.');
     } catch (err) {
       setStatus(err.message.replace('calibrate: ', 'Calibration failed: ') + '. Make sure both arms are in view and try again.');
@@ -258,8 +221,6 @@ function bind() {
   onClick('webcam', useWebcam);
   onClick('calibrate', calibrate);
   onClick('layout', () => { state.seed += 1; newEpisode(); setStatus('New layout. Go!'); });
-  $('h2r-target').addEventListener('change', checkH2rTarget);
-  window.setInterval(checkH2rTarget, 1000);
 }
 
 async function boot() {
@@ -271,16 +232,7 @@ async function boot() {
     setStatus('3D view unavailable: ' + err.message);
   }
   requestAnimationFrame(simLoop);
-  try {
-    const fileset = await FilesetResolver.forVisionTasks(MP);
-    [state.poseLm, state.handLm] = await Promise.all([
-      PoseLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: 'assets/models/pose_landmarker_full.task', delegate: 'CPU' }, runningMode: 'VIDEO', numPoses: 1 }),
-      HandLandmarker.createFromOptions(fileset, { baseOptions: { modelAssetPath: 'assets/models/hand_landmarker.task', delegate: 'CPU' }, runningMode: 'VIDEO', numHands: 2 }),
-    ]);
-  } catch (err) {
-    return setStatus('Could not load the tracking models: ' + err.message);
-  }
-  trackLoop();
+  startTracker();
 }
 
 boot();

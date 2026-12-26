@@ -2,7 +2,7 @@
 
 It returns a "hold" chunk: every row equals the current state. Because state and action share the same
 absolute env-frame layout (common.py read_state/action), holding is a valid, non-degenerate action — a
-zero row would have zero quaternions and ``from_action`` rejects degenerate rot6d (policy_client.py:78-80).
+zero row would have zero quaternions, which are no rotation.
 """
 
 from __future__ import annotations

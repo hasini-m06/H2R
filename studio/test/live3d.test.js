@@ -232,3 +232,115 @@ test('a guess about one cube never deletes a real event of another, and a wrongl
   assert.equal(tr.cubes.blue.state, 'rest');
   assert.ok(Math.hypot(tr.cubes.blue.home.x - at.blue[0], tr.cubes.blue.home.z - at.blue[1]) < 0.015);
 });
+
+// A flat open hand (m) whose thumb, index and middle tips meet at the origin.
+const SHAPE = Array.from({ length: 21 }, (_, i) => [((i % 4) - 1.5) * 0.02, -0.1 + 0.005 * i]);
+for (const [i, x, y] of [[0, 0, 0.09], [1, -0.03, 0.06], [4, -0.02, 0], [5, -0.03, 0], [6, -0.03, -0.043], [8, 0.01, 0], [9, -0.005, -0.005], [10, -0.005, -0.052], [12, 0.01, 0], [13, 0.015, 0], [14, 0.015, -0.043], [17, 0.033, 0.01], [18, 0.033, -0.024]]) SHAPE[i] = [x, y];
+
+// The same carry with the cube drawn 8% too large in the air (glare, blur): alone, its size puts it about 6 cm too high.
+function carryRed(tr, bigger) {
+  const at = resting(), states = [], truth = [];
+  let t = 0;
+  const hand = (p, h) => { // finger tips on the cube
+    const Z = V.depthOf(tr.cal, { x: p[0], z: p[1], h }), tip = px(p[0], p[1], h), k = tr.cal.intr.f / Z;
+    return [{ landmarks: SHAPE.map(([x, y]) => [(tip[0] + k * x) / SIZE.w, (tip[1] + k * y) / SIZE.h]), world: SHAPE.map(([x, y]) => [x, y, 0]) }];
+  };
+  const step = (hands, carried) => { states.push(tr.step(draw(at), hands, (t += 1 / 15))); truth.push(carried ? [...at.red] : null); };
+  for (let i = 0; i < 15; i++) step([]);
+  for (let i = 0; i < 6; i++) step(hand(at.red, 0.025));
+  for (let i = 1; i <= 24; i++) {
+    const s = i / 24, h = 0.15 * Math.sin(Math.PI * s), x = START.red[0] + s * (ZONES.red[0] - START.red[0]), z = START.red[1] + s * (ZONES.red[1] - START.red[1]);
+    const seem = V.depthOf(tr.cal, { x, z, h: h + 0.025 }) * (1 - 1 / bigger); // nearer along the ray = larger in the picture
+    const eye = V.eyeOf(tr.cal), by = 1 - seem / V.depthOf(tr.cal, { x, z, h: h + 0.025 });
+    at.red = [eye.x + by * (x - eye.x), eye.z + by * (z - eye.z), eye.h + by * (h + 0.025 - eye.h) - 0.025];
+    step(hand([x, z], h + 0.025), true);
+    truth[truth.length - 1] = [x, z, h + 0.025];
+  }
+  at.red = [...ZONES.red, 0];
+  for (let i = 0; i < 12; i++) step([]);
+  const error = (list) => list.flatMap((s, i) => (truth[i] && s.cubes.red.state === 'carried' ? [Math.hypot(s.cubes.red.pos.x - truth[i][0], s.cubes.red.pos.z - truth[i][1], s.cubes.red.pos.h - truth[i][2])] : [])).sort((a, b) => a - b);
+  return { states, error, truth };
+}
+const middle = (a) => a[a.length >> 1];
+
+test('a cube that looks 8% too large is corrected by the hand and by starting on the table', () => {
+  const tr = V.createTracker(calib()), { states, error } = carryRed(tr, 1.08), whole = tr.finish(states);
+  const live = error(states), after = error(whole);
+  assert.ok(live.length > 15);
+  assert.ok(middle(live) < 0.03 && middle(after) < 0.03, `live ${middle(live)}, recording ${middle(after)}`);
+});
+
+test('the pass over a recording changes only carried cubes and how far away hands are, and leaves its input alone', () => {
+  const tr = V.createTracker(calib()), { states } = carryRed(tr, 1.08), copy = JSON.stringify(states), whole = tr.finish(states);
+  assert.equal(JSON.stringify(states), copy);
+  assert.equal(whole.length, states.length);
+  whole.forEach((s, i) => {
+    assert.deepEqual(s.cubes.blue, states[i].cubes.blue);
+    if (states[i].cubes.red && states[i].cubes.red.state !== 'carried') assert.deepEqual(s.cubes.red, states[i].cubes.red);
+    s.hands.forEach((hand, j) => hand.forEach((p, q) => { const [a, b] = [p, states[i].hands[j][q]].map((x) => CR.lift3d.projectPoint(tr.cal, x.x, x.z, x.h)); assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01); }));
+  });
+  assert.ok(states.some((s) => s.holding[0] === 'red'));
+});
+
+test('a hand lying still is put on the table and never inside it, whatever size it seems', () => {
+  for (const size of [0.8, 1.3]) {
+    const tr = V.createTracker(calib()), [u, v] = px(0.1, 0.1), k = (tr.cal.intr.f / V.depthOf(tr.cal, { x: 0.1, z: 0.1, h: 0 })) * size;
+    const hand = [{ landmarks: SHAPE.map(([x, y]) => [(u + k * x) / SIZE.w, (v + k * y) / SIZE.h]), world: SHAPE.map(([x, y]) => [x, y, 0]) }];
+    let out;
+    for (let i = 0; i < 20; i++) out = tr.step(draw(resting()), hand, i / 15);
+    const low = Math.min(...out.hands[0].map((p) => p.h));
+    assert.ok(low > 0 && low < 0.02, `size ${size}: lowest joint ${low}`);
+  }
+});
+
+test('a jolted camera is noticed without any zone; a person moving in part of the picture is not taken for one', () => {
+  const r = CR.world.rng(5), texture = Array.from({ length: 400 }, () => [r.range(0, 420), r.range(0, 340), r.range(60, 230)]);
+  const scene = (du, person) => {
+    const img = R.makeImage(SIZE.w, SIZE.h, [200, 200, 198]);
+    for (const [x, y, g] of texture) R.fillPoly(img, [[x - du, y], [x + 14 - du, y], [x + 14 - du, y + 14], [x - du, y + 14]], [g, g, g]);
+    if (person !== null) R.fillPoly(img, [[person, 0], [person + 110, 0], [person + 110, 240], [person, 240]], [90, 90, 95]);
+    return img;
+  };
+  const run = (frames) => { const tr = V.createTracker(calib()); return frames.map((f, i) => tr.step(f, [], i / 15).cameraMoved).some(Boolean); };
+  assert.equal(run(Array.from({ length: 40 }, (_, i) => scene(0, 8 * i))), false);
+  assert.equal(run(Array.from({ length: 40 }, (_, i) => scene(i < 20 ? 0 : 60, null))), true);
+});
+
+test('the video camera matrices put table points on the pixels the calibration gives', () => {
+  const cal = V.calibrate(CORNERS.map(([u, v]) => [u + 2, v - 3]), SHEET, SIZE.w, SIZE.h), moved = { ...cal, intr: { ...cal.intr, cx: cal.intr.cx + 5, cy: cal.intr.cy - 4 } };
+  const mul = (m, v) => [0, 1, 2, 3].map((r) => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r] * v[3]);
+  for (const c of [cal, moved]) for (const [x, z, h] of [[0, 0, 0], [0.2, -0.1, 0.15], [-0.15, 0.12, 0.05]]) {
+    const { view, projection } = V.viewMatrices(c), q = mul(projection, mul(view, [x, h, z, 1])), p = CR.lift3d.projectPoint(c, x, z, h);
+    assert.ok(Math.hypot(((q[0] / q[3] + 1) / 2) * SIZE.w - 0.5 - p[0], ((1 - q[1] / q[3]) / 2) * SIZE.h - 0.5 - p[1]) < 0.01);
+    assert.ok(Math.abs(q[2] / q[3]) < 1);
+  }
+});
+
+test('the turn of a paper and of a cube resting on the table is read from the picture', () => {
+  const turned = (x, z, s, yaw) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [x + (s / 2) * (a * Math.cos(yaw) - b * Math.sin(yaw)), z + (s / 2) * (a * Math.sin(yaw) + b * Math.cos(yaw))]);
+  const img = R.makeImage(SIZE.w, SIZE.h, [200, 200, 198]), tr = V.createTracker(calib()), quarter = (a) => Math.abs(((((a % (Math.PI / 2)) + Math.PI * 0.75) % (Math.PI / 2)) - Math.PI / 4));
+  for (const [c, [x, z]] of Object.entries(ZONES)) R.fillPoly(img, turned(x, z, 0.105, c === 'red' ? 0.35 : 0).map((p) => px(...p)), RGB[c]);
+  R.fillPoly(img, turned(...START.red, 0.05, 0.5).map((p) => px(...p, 0.05)), RGB.red);
+  for (const [i, j] of [[0, 1], [1, 2], [2, 3], [3, 0]]) { const q = turned(...START.red, 0.05, 0.5); R.fillPoly(img, [px(...q[i]), px(...q[j]), px(...q[j], 0.05), px(...q[i], 0.05)], RGB.red); }
+  let out;
+  for (let i = 0; i < 20; i++) out = tr.step(img, [], i / 15);
+  assert.ok(quarter(out.zones.red.yaw - 0.35) < 0.1 && quarter(out.zones.blue.yaw) < 0.1, `zones ${out.zones.red.yaw}, ${out.zones.blue.yaw}`);
+  assert.ok(quarter(out.cubes.red.yaw - 0.5) < 0.15, `cube ${out.cubes.red.yaw}`);
+});
+
+test('a camera that drifts after a carry does not move that carry in the pass over the recording', () => {
+  const path = (drift) => {
+    const tr = V.createTracker(calib()), states = [];
+    let i = 0;
+    for (const { t, at } of demo(['yellow'])) states.push(tr.step(draw(at, i++ < 34 ? [0, 0] : drift), [], t));
+    const last = { ...states.at(-1).cubes }, end = states.at(-1).t;
+    for (let k = 1; k < 20; k++) states.push(tr.step(draw({ ...resting(), yellow: [...ZONES.yellow, 0] }, drift), [], end + k / 15));
+    assert.ok(last.yellow && Math.hypot(states.at(-1).shift[0] - drift[0], states.at(-1).shift[1] - drift[1]) < 1);
+    const p = V.onPlane(tr.calAt(states[5]), ...px(0.1, 0.1), 0), whole = tr.finish(states).slice(0, 32).filter((s) => s.cubes.yellow?.state === 'carried').map((s) => s.cubes.yellow.pos);
+    return { whole, p };
+  };
+  const still = path([0, 0]), moved = path([7, 5]);
+  assert.ok(still.whole.length > 10 && still.whole.length === moved.whole.length);
+  still.whole.forEach((p, i) => assert.ok(Math.hypot(p.x - moved.whole[i].x, p.z - moved.whole[i].z) < 0.004, `frame ${i}`));
+  assert.ok(Math.hypot(still.p.x - moved.p.x, still.p.z - moved.p.z) < 0.002);
+});

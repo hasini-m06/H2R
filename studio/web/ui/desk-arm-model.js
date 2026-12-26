@@ -35,20 +35,7 @@ export function createDeskArm(THREE, arm) {
   const marker = (c) => new THREE.MeshStandardMaterial({ color: new THREE.Color(c).multiplyScalar(0.25), emissive: c, emissiveIntensity: 0.6, roughness: 0.8, toneMapped: false });
   const blue = marker(PIVOT_COLOUR.shoulder), green = marker(PIVOT_COLOUR.elbow), orange = marker(PIVOT_COLOUR.gripper);
 
-  const node = (parent, x = 0, y = 0, z = 0) => {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    parent.add(g);
-    return g;
-  };
-  const mesh = (parent, geometry, material, x = 0, y = 0, z = 0) => {
-    const m = new THREE.Mesh(geometry, material);
-    m.position.set(x, y, z);
-    m.castShadow = m.receiveShadow = true;
-    parent.add(m);
-    return m;
-  };
-  const box = (parent, sx, sy, sz, material, x, y, z) => mesh(parent, new THREE.BoxGeometry(sx, sy, sz), material, x, y, z);
+  const { node, mesh, box, pin, bake } = createParts(THREE);
   // Acrylic sheet cut to `shape`, centred on z, with its edges broken like a laser-cut part.
   const sheet = (parent, shape, z, material = acrylic) => {
     const g = new THREE.ExtrudeGeometry(shape, { depth: ACRYLIC - 2 * CHAMFER, bevelThickness: CHAMFER, bevelSize: CHAMFER, bevelOffset: -CHAMFER, bevelSegments: 1, curveSegments: 6 });
@@ -60,11 +47,6 @@ export function createDeskArm(THREE, arm) {
     m.rotation.x = Math.PI / 2;
     m.position.y = y;
     return m;
-  };
-  // Cylinder along z, from z0 to z1.
-  const pin = (parent, x, y, z0, z1, r, material, sides = 20) => {
-    const g = new THREE.CylinderGeometry(r, r, Math.abs(z1 - z0), sides).rotateX(Math.PI / 2);
-    return mesh(parent, g, material, x, y, (z0 + z1) / 2);
   };
   // M3 cap screw: its head sits on the face at (x, y, z) and looks along +z before turning. A length adds shank and lock nut.
   function screw(parent, x, y, z, { length = 0, rx = 0, ry = 0 } = {}) {
@@ -134,7 +116,7 @@ export function createDeskArm(THREE, arm) {
   buildColumn();
   buildLinks();
   const fingers = buildHand();
-  bake([fixed, turntable, ...Object.values(parts), triangle, hand, ...fingers.map((f) => f.finger)]);
+  bake(group, [fixed, turntable, ...Object.values(parts), triangle, hand, ...fingers.map((f) => f.finger)]);
   const leads = { shoulder: lead(24), elbow: lead(24), claw: lead(60), base: lead(20) };
   leads.base([[-SERVO_LEAD.x, 22 + SERVO_LEAD.y, 0], [-15, 6, 0], [-32, 7, 2], ...plugEnd('base')], 0);
 
@@ -243,26 +225,6 @@ export function createDeskArm(THREE, arm) {
     });
   }
 
-  // Joins everything that moves together into one mesh per material: under 50 meshes instead of several hundred.
-  function bake(roots) {
-    group.updateMatrixWorld(true);
-    for (const root of roots) {
-      const byMaterial = new Map(), toRoot = root.matrixWorld.clone().invert(), done = [];
-      const collect = (o) => {
-        if (o !== root && roots.includes(o)) return;
-        if (o.isMesh) {
-          const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
-          byMaterial.set(o.material, [...(byMaterial.get(o.material) || []), g.applyMatrix4(toRoot.clone().multiply(o.matrixWorld))]);
-          done.push(o);
-        }
-        o.children.forEach(collect);
-      };
-      collect(root);
-      for (const o of done) { o.removeFromParent(); o.geometry.dispose(); }
-      for (const [material, list] of byMaterial) mesh(root, mergeGeometries(list), material);
-    }
-  }
-
   // Three-wire servo lead in the frame of the base plate. Returns bend(knots, base): run it smoothly through
   // [x, y, z] knots, the flat of the lead turning from the turntable's angle to the plug's.
   function lead(rings) {
@@ -366,8 +328,52 @@ export function createDeskArm(THREE, arm) {
   return { group, setPose, tip };
 }
 
+// Small tools for building a model out of plain shapes, shared with desk-arm-metal-model.js.
+export function createParts(THREE) {
+  const node = (parent, x = 0, y = 0, z = 0) => {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    parent.add(g);
+    return g;
+  };
+  const mesh = (parent, geometry, material, x = 0, y = 0, z = 0) => {
+    const m = new THREE.Mesh(geometry, material);
+    m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+  const box = (parent, sx, sy, sz, material, x, y, z) => mesh(parent, new THREE.BoxGeometry(sx, sy, sz), material, x, y, z);
+  // Cylinder along z, from z0 to z1.
+  const pin = (parent, x, y, z0, z1, r, material, sides = 20) => {
+    const g = new THREE.CylinderGeometry(r, r, Math.abs(z1 - z0), sides).rotateX(Math.PI / 2);
+    return mesh(parent, g, material, x, y, (z0 + z1) / 2);
+  };
+
+  // Joins everything that moves together into one mesh per material: under 50 meshes instead of several hundred.
+  function bake(group, roots) {
+    group.updateMatrixWorld(true);
+    for (const root of roots) {
+      const byMaterial = new Map(), toRoot = root.matrixWorld.clone().invert(), done = [];
+      const collect = (o) => {
+        if (o !== root && roots.includes(o)) return;
+        if (o.isMesh) {
+          const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+          byMaterial.set(o.material, [...(byMaterial.get(o.material) || []), g.applyMatrix4(toRoot.clone().multiply(o.matrixWorld))]);
+          done.push(o);
+        }
+        o.children.forEach(collect);
+      };
+      collect(root);
+      for (const o of done) { o.removeFromParent(); o.geometry.dispose(); }
+      for (const [material, list] of byMaterial) mesh(root, mergeGeometries(list), material);
+    }
+  }
+  return { node, mesh, box, pin, bake };
+}
+
 // The tight outline around circles [x, y, radius]: every rounded plate, bar and triangle of the kit.
-function outline(THREE, circles) {
+export function outline(THREE, circles) {
   const STEPS = 24;
   const dots = circles.flatMap(([x, y, r]) => Array.from({ length: STEPS }, (_, i) => {
     const a = (i / STEPS) * 2 * Math.PI;
@@ -385,7 +391,7 @@ function outline(THREE, circles) {
 }
 
 // Claw gear. The left one is turned by half a tooth so the two mesh.
-function gear(THREE, { teeth, pitch }, halfTooth) {
+export function gear(THREE, { teeth, pitch }, halfTooth) {
   const dots = [];
   for (let i = 0; i < teeth; i++) {
     for (const [off, r] of [[-9, -1.4], [-4, 1.2], [4, 1.2], [9, -1.4]]) {

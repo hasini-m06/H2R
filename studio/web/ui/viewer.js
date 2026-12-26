@@ -108,8 +108,6 @@
       linkMeshes.push({ link, mesh, origin: G.model().M.urdf.links[link].origin });
     }
     const M4 = new THREE.Matrix4(), O4 = new THREE.Matrix4();
-    const arms = G.createArms();
-    let armWorld = null, armTime = 0;
     function poseG1(q) {
       const T = G.fk(q);
       for (const { link, mesh, origin } of linkMeshes) {
@@ -122,6 +120,29 @@
     const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 
     let binMeshes = [], cubeMeshes = [], pathLines = [];
+    // Robustness controls: pixels only, the sim and the mock policy never see them.
+    const lights = [];
+    scene.traverse((o) => o.isLight && lights.push([o, o.intensity]));
+    const wood = top.material.color.clone();
+    let look = { light: 1, table: null, shade: 1 };
+    const paintCubes = () => cubeMeshes.forEach((m) => m.material.color.setHex(HEX[m.userData.color]).multiplyScalar(look.shade));
+    function setLook(next) {
+      look = { ...look, ...next };
+      for (const [l, base] of lights) l.intensity = base * look.light;
+      scene.environmentIntensity = 0.4 * look.light;
+      if (look.table) top.material.color.setRGB(...look.table, THREE.SRGBColorSpace);
+      else top.material.color.copy(wood);
+      paintCubes();
+    }
+    // the spawn zone a judge's layout must stay in; hidden outside layout editing
+    const S = W.SPAWN;
+    const zone = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints([[S.minX, S.minZ], [S.maxX, S.minZ], [S.maxX, S.maxZ], [S.minX, S.maxZ]].map(([x, z]) => new THREE.Vector3(x, T.top + 0.002, z))),
+      new THREE.LineBasicMaterial({ color: 0xffffff, toneMapped: false }),
+    );
+    zone.visible = false;
+    scene.add(zone);
+    const showZone = (on) => (zone.visible = !!on);
     function buildEpisodeMeshes(world) {
       for (const m of [...binMeshes, ...cubeMeshes]) {
         scene.remove(m);
@@ -145,24 +166,11 @@
       cubeMeshes = world.cubes.map((c) => {
         const m = new THREE.Mesh(new RoundedBoxGeometry(W.CUBE, W.CUBE, W.CUBE, 3, 0.004), mat(HEX[c.color])); // real blocks have eased edges
         m.castShadow = m.receiveShadow = true;
+        m.userData.color = c.color;
         scene.add(m);
         return m;
       });
-    }
-
-    // The real 7-DoF G1 arms follow the sim's grasp points, paced by sim time (a new world starts afresh).
-    function syncG1(robot, world, hints) {
-      const q = G.stanceQ();
-      const dt = world === armWorld ? world.t - armTime : -1;
-      [armWorld, armTime] = [world, world.t];
-      const drawn = arms.step(Object.fromEntries(RB.ARMS.map((a) => [a, RB.fk(a, robot.q[a]).ee])), hints, dt);
-      for (const arm of RB.ARMS) {
-        Object.assign(q, drawn[arm]);
-        const held = world.cubes.find((c) => c.heldBy === arm);
-        // a held cube stops each finger where it touches; an empty hand curls freely
-        Object.assign(q, held ? G.graspHand(arm, q, robot.grip[arm], { pos: held.pos, rot: held.rot, half: W.CUBE / 2 }) : G.handQ(arm, robot.grip[arm]));
-      }
-      poseG1(q);
+      paintCubes();
     }
 
     // Denoise trace: one ghost path of the active hand per flow step (faint noise -> solid action).
@@ -222,7 +230,7 @@
         if (c.rot) cubeMeshes[i].quaternion.set(c.rot.x, c.rot.y, c.rot.z, c.rot.w); // physics orientation
       });
       syncTargets(ep);
-      syncG1(ep.robot, ep.world, ep.armHint); // armHint: the Human arm view's elbow/forearm directions
+      poseG1(ep.body.q); // the pose the physics collides with
       const active = ep.lastCall && ep.lastCall.meta.task && ep.lastCall.meta.task.arm;
       for (const side of ['left', 'right']) handMat[side].emissive.setHex(side === active ? ACTIVE_GLOW : 0x000000);
       if (ep.lastCall !== lastCall) {
@@ -262,7 +270,7 @@
     const setOrbit = (on) => (controls.enabled = !!on);
     resize();
     addEventListener('resize', resize);
-    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit };
+    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone };
   }
 
   CR.viewer = { init };

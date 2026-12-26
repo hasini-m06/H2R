@@ -42,6 +42,28 @@
       rows.map((r) => [r.name, r.split, fmt(r.learned, cubes), fmt(r.assisted, cubes)])));
   }
 
+  const cubeText = (c) => `${c.color}: ${c.label || (c.outcome === 'sorted' ? 'sorted' : 'failed (no label)')}`;
+
+  async function runs() {
+    const box = document.getElementById('runs');
+    const { runs: all, bad } = await R.loadRuns(list, get);
+    const totals = (t) => (t ? [String(t.runs), `${t.sorted}/${t.cubes}`, String(t.drops), String(t.retries), 'N/A (fixed base)', `${t.time_s} s`]
+      : [NOT_RUN, '—', '—', '—', 'N/A (fixed base)', '—']);
+    box.append(table('Scoreboard: real Isaac records only; modes, tasks, policies and checkpoints are never added together (simulated time)',
+      ['mode', 'runs', 'cubes sorted', 'drops', 'retries', 'falls', 'time'],
+      R.byMode(all).map((g) => [g.label, ...totals(g.total)])));
+    if (all.length) {
+      const wrap = table('Runs and per-cube failure labels', ['run', 'counted', 'mode', 'seed', 'cubes', 'time'],
+        all.map((r) => [r.run_id, R.badge(r) ? `no: ${R.badge(r)}` : 'yes', r.mode, `${r.seed} · ${R.seedSplit(r.seed)}${r.source && r.source.held_out ? ' · held-out clip' : ''}`,
+          r.cubes.map(cubeText).join('; '), `${r.time_s} s`]));
+      wrap.querySelectorAll('tbody th').forEach((th) => {
+        th.replaceChildren(el('a', th.textContent, { href: `proof.html?run=${encodeURIComponent(th.textContent)}` }));
+      });
+      box.append(wrap);
+    } else box.append(missing('no run records in data/runs yet'));
+    for (const b of bad) box.append(missing(`skipped ${b.name}: ${b.why}`));
+  }
+
   async function so101() {
     const box = document.getElementById('so101');
     const text = await get('data/so101/eval_results.jsonl');
@@ -63,7 +85,7 @@
         try { rows.push(...JSON.parse(await get(`${dir}/${name}`)).map((r) => ({ ...r, model }))); } catch { /* half written */ }
       }
     }
-    scores(document.getElementById('g1'), 'G1 evaluation by split (16 new positions and 14 held-out episodes per model when complete)', R.g1Scores(rows), true);
+    scores(document.getElementById('g1'), 'G1 evaluation by split (seeds 9000+ new positions, 22000+ held-out, 30000+ judge layouts)', R.g1Scores(rows), true);
   }
 
   async function status() {
@@ -115,7 +137,7 @@
     box.append(t ? table('Failures and lessons (docs/JOURNEY.md)', t.head, t.rows) : missing('no failures table in docs/JOURNEY.md'));
   }
 
-  Promise.all([so101(), g1(), status(), videos(), knowledge(), failures()])
+  Promise.all([runs(), so101(), g1(), status(), videos(), knowledge(), failures()])
     .then(() => { document.getElementById('loading').textContent = `Loaded ${new Date().toLocaleTimeString()}. Reload to refresh.`; })
     .catch((e) => { document.getElementById('loading').textContent = `Could not load results: ${e.message}`; });
 })();

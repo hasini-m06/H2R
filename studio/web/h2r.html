@@ -5,12 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CODE RED // H2R workspace</title>
 <style>
-:root{--bg:#0a0d0d;--panel:#111817;--panel2:#17201e;--line:#2b3935;--ink:#e8f0e9;--muted:#899690;--lime:#baf56c;--cyan:#72dfe0;--red:#ff7067;--amber:#f2d98b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}main{max-width:1500px;margin:auto;padding:22px 26px}
+:root{--bg:#0a0d0d;--panel:#111817;--panel2:#17201e;--line:#2b3935;--ink:#e8f0e9;--muted:#899690;--lime:#baf56c;--cyan:#72dfe0;--red:#ff7067;--amber:#f2d98b;--blue:#78aaff;--green:#83dc9a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}main{max-width:1600px;margin:auto;padding:20px 24px}
 header{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:12px}h1{margin:4px 0;font-size:24px}.eyebrow,.mono{font:11px monospace;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}.links{display:flex;gap:12px;flex-wrap:wrap}.links a{color:var(--cyan);font:11px monospace;text-decoration:none}.links a:hover{text-decoration:underline}
-.notice{border:1px solid #6b5a2a;background:#1c1a10;color:var(--amber);padding:9px 13px;border-radius:4px;margin-bottom:14px;font-size:13px}.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(290px,.8fr);gap:14px}.lower{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:13px;min-width:0}.card h2{margin:0 0 10px;font:600 11px monospace;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
-.video-frame{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:#050707;border:1px solid var(--line);border-radius:4px;isolation:isolate}.video-frame img,.video-frame svg{position:absolute;inset:0;width:100%;height:100%}.video-frame img{object-fit:contain}.video-frame svg{pointer-events:none}.waiting{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 10px;max-width:80%;text-align:center;background:#080b0bcc;color:var(--muted);font:12px monospace;pointer-events:none}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metric{min-width:0;background:var(--panel2);border-radius:4px;padding:8px}.metric label{display:block;font:10px monospace;color:var(--muted);text-transform:uppercase}.metric b{display:block;min-height:20px;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}.row:last-child{margin-bottom:0}button,input,textarea{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:7px 10px}button{cursor:pointer}button.primary{background:var(--lime);color:#0a0d0d;border-color:var(--lime);font-weight:600}button.danger{color:#ffd2ce;border-color:#8c3933;background:#2a1614}button:disabled{opacity:.5;cursor:default}p{line-height:1.45}.muted{color:var(--muted)}.warn{color:var(--amber)}.ok{color:var(--lime)}.bad{color:var(--red)}.readout{font:12px monospace;color:var(--muted);min-height:18px}.arm{width:100%;height:auto;max-height:250px;background:#0b100f;border-radius:4px}.tablewrap{max-height:270px;overflow:auto}table{width:100%;border-collapse:collapse;font:12px monospace}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--muted);font-weight:500}td{overflow-wrap:anywhere}.cal-points{font:12px monospace;color:var(--cyan);min-height:20px}.cal-table{width:100%;min-height:66px;resize:vertical}.small{font-size:12px;color:var(--muted)}.state-copy{min-height:34px;margin:8px 0;color:var(--muted)}
-@media(max-width:900px){main{padding:16px}.grid,.lower{grid-template-columns:1fr}.video-frame{aspect-ratio:4/3}}
+.notice{border:1px solid #6b5a2a;background:#1c1a10;color:var(--amber);padding:9px 13px;border-radius:4px;margin-bottom:14px;font-size:13px}.main-grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(300px,.8fr);gap:14px;align-items:start}.lower{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:14px;min-width:0}.card h2{margin:0 0 10px;font:600 11px monospace;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}.section-note{font-size:12px;color:var(--muted);line-height:1.45;margin:8px 0 0}
+.video-frame{position:relative;width:100%;aspect-ratio:4/3;overflow:hidden;background:#050707;border:1px solid var(--line);border-radius:4px;isolation:isolate}.video-frame img,.video-frame svg{position:absolute;inset:0;width:100%;height:100%}.video-frame img{object-fit:contain}.video-frame svg{pointer-events:none;transition:opacity .15s}.video-frame.stale svg{opacity:.55}.waiting{position:absolute;z-index:2;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 10px;max-width:80%;text-align:center;background:#080b0bcc;color:var(--muted);font:12px monospace;pointer-events:none}.video-meta{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;font:11px monospace;color:var(--muted)}
+.status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.status{display:flex;justify-content:space-between;gap:8px;align-items:center;background:var(--panel2);padding:8px;border-radius:4px;min-width:0}.status span{font:10px monospace;text-transform:uppercase;color:var(--muted)}.status b{font-size:12px;text-align:right;overflow-wrap:anywhere}.ok{color:var(--green)!important}.warn{color:var(--amber)!important}.bad{color:var(--red)!important}.muted{color:var(--muted)!important}
+.object-list{display:grid;gap:8px;max-height:580px;overflow:auto}.object-card{border:1px solid var(--line);border-left:3px solid var(--cube,#899690);background:var(--panel2);border-radius:4px;padding:10px}.object-head{display:flex;justify-content:space-between;gap:8px;align-items:center}.object-title{font-weight:650}.object-state{font:10px monospace;color:var(--muted);text-transform:uppercase}.coord-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}.coord{background:#0c1210;border-radius:3px;padding:6px}.coord span{display:block;font:10px monospace;color:var(--muted)}.coord b{font:12px monospace}.object-meta{display:grid;gap:4px;color:var(--muted);font:11px monospace}.object-actions{display:flex;align-items:center;gap:8px;margin-top:8px}.object-actions small{color:var(--muted);line-height:1.3}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}.row:last-child{margin-bottom:0}button,input,textarea,select{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:7px 10px}button{cursor:pointer}button.primary{background:var(--lime);color:#0a0d0d;border-color:var(--lime);font-weight:600}button.danger{color:#ffd2ce;border-color:#8c3933;background:#2a1614}button:disabled{opacity:.5;cursor:default}p{line-height:1.45}.readout{font:12px monospace;color:var(--muted);min-height:18px}.arm{width:100%;height:auto;max-height:250px;background:#0b100f;border-radius:4px}.cal-points{font:12px monospace;color:var(--cyan);min-height:20px}.cal-table{width:100%;min-height:66px;resize:vertical}.small{font-size:12px;color:var(--muted)}.state-copy{min-height:24px;margin:8px 0;color:var(--muted)}.validation-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.validation-grid label{display:grid;gap:4px;font:10px monospace;color:var(--muted);text-transform:uppercase}.validation-grid input{width:100%;min-width:0}.error-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}.error-grid div{padding:8px;background:var(--panel2);border-radius:4px;font:12px monospace}.subgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:14px}.stream-stale{color:var(--amber)}
+@media(max-width:980px){main{padding:14px}.main-grid,.lower,.subgrid{grid-template-columns:1fr}.object-list{max-height:unset}}@media(max-width:520px){.validation-grid,.error-grid{grid-template-columns:1fr}.status-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -20,59 +23,59 @@ header{display:flex;align-items:end;justify-content:space-between;gap:16px;margi
     <nav class="links" aria-label="CODE RED views"><a href="simulation.html">G1 SIMULATION →</a><a href="pipeline.html">HUMAN-VIDEO PIPELINE →</a><a href="human-arm.html">HUMAN ARM →</a></nav>
   </header>
   <div class="notice"><b>PHYSICAL ACTUATION DISABLED.</b> iPhone frames, depth, perception and robot targets are shown for software use. The acrylic-arm geometry and servo calibration are uncommissioned; no actuator commands are available.</div>
-  <div class="grid">
+  <div class="main-grid">
     <section class="card" aria-label="Live camera preview">
-      <h2>iPhone RGB · landscape preview · detected cube overlay</h2>
+      <h2>Live camera · RGB with read-only overlays</h2>
       <div class="video-frame" id="video-frame">
         <img id="phone-feed" src="http://127.0.0.1:8000/api/phone/stream" alt="Latest H2R iPhone camera frame">
         <svg id="detection-overlay" viewBox="0 0 4 3" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
         <div class="waiting" id="video-waiting">Waiting for H2R1 iPhone frames</div>
       </div>
-      <p class="readout" id="orientation">Orientation: waiting for camera metadata</p>
+      <div class="video-meta"><span id="orientation">Waiting for camera metadata</span><span id="detection-freshness">No detection frame yet</span></div>
       <div class="row"><button id="cal-start">Select four table corners</button><span class="cal-points" id="cal-progress">No corners selected</span></div>
     </section>
-    <aside>
-      <section class="card"><h2>H2R gateway</h2>
-        <div class="metrics">
-          <div class="metric"><label>iPhone</label><b id="phone-state">Not connected</b></div>
-          <div class="metric"><label>Protocol</label><b id="phone-protocol">H2R1</b></div>
-          <div class="metric"><label>Frames received</label><b id="frame-count">0</b></div>
-          <div class="metric"><label>Receive rate</label><b id="frame-rate">— FPS</b></div>
-          <div class="metric"><label>RGB resolution</label><b id="rgb-size">—</b></div>
-          <div class="metric"><label>Depth payload</label><b id="depth-state">—</b></div>
-          <div class="metric"><label>Confidence bytes</label><b id="confidence-size">—</b></div>
-          <div class="metric"><label>Backend decode + vision</label><b id="vision-ms">— ms</b></div>
-        </div>
-        <p class="state-copy" id="tracking-state">Tracking and camera state will appear when the iPhone connects.</p>
-        <div class="row"><button id="enable-preview" class="primary">Enable simulated target preview</button><button id="hold">Hold</button><button id="estop" class="danger">Latch software E-stop</button></div>
-      </section>
-      <section class="card" style="margin-top:14px"><h2>Pi and hardware boundary</h2>
-        <div class="metrics"><div class="metric"><label>Raspberry Pi</label><b id="pi-state">Not connected</b></div><div class="metric"><label>Actuator commands</label><b class="bad">Disabled</b></div></div>
-        <p class="small">The current Pi WebSocket protocol reports status only. PCA9685 channels, servo endpoints, link lengths and robot-base calibration remain unset.</p>
-      </section>
+    <aside class="card"><h2>Detected objects · current frame</h2>
+      <div class="object-list" id="cubes"><p class="small">Waiting for cube detections.</p></div>
+      <p class="section-note">No bin positions are provided by the current H2R status payload. A matching-colour planner destination can be previewed, but no bin overlay or distance is inferred.</p>
     </aside>
   </div>
   <div class="lower">
-    <section class="card"><h2>Perception · RGB / confidence / coordinates</h2>
-      <div class="metrics"><div class="metric"><label>Camera</label><b id="camera-state">Disconnected</b></div><div class="metric"><label>Workspace map</label><b id="calibration-state">Required</b></div></div>
-      <div class="tablewrap"><table><thead><tr><th>Cube</th><th>Confidence</th><th>Image px</th><th>Table mm</th><th>ARKit world m</th><th>Plan</th></tr></thead><tbody id="cubes"><tr><td colspan="6">No detections yet.</td></tr></tbody></table></div>
-      <p class="small">ARKit world points are visible surface points. They are not cube centres or robot-base coordinates.</p>
+    <section class="card"><h2>Coordinate validation · local display only</h2>
+      <p class="section-note">The current workspace transform reports planar X/Y only, in the operator-entered table map. It has no table-relative Z transform. Compare X/Y when calibrated; Z and full 3D accuracy remain unavailable. Reference values stay in this page's memory and are never sent to the API.</p>
+      <div class="row"><label for="validation-cube" class="small">Tracked cube</label><select id="validation-cube"><option value="">No tracked cubes</option></select><span id="validation-frame" class="small">Table map unavailable</span></div>
+      <div class="validation-grid"><label>Reference X · mm<input id="ref-x" type="number" step="any" inputmode="decimal"></label><label>Reference Y · mm<input id="ref-y" type="number" step="any" inputmode="decimal"></label><label>Reference Z · mm<input id="ref-z" type="number" step="any" inputmode="decimal"></label></div>
+      <div class="error-grid"><div id="error-x">X error · N/A</div><div id="error-y">Y error · N/A</div><div id="error-z">Z error · N/A</div></div>
+      <p id="validation-note" class="section-note">Select a cube with a calibrated table map to compare planar coordinates. The ARKit world point uses a different frame and is not mixed into this comparison.</p>
     </section>
+    <section class="card"><h2>Sensor status</h2>
+      <div class="status-grid">
+        <div class="status"><span>Camera stream</span><b id="phone-state">Waiting</b></div>
+        <div class="status"><span>Depth data</span><b id="depth-state">N/A</b></div>
+        <div class="status"><span>Tracking updates</span><b id="track-status">Waiting</b></div>
+        <div class="status"><span>Teleop observation</span><b id="teleop-observation">N/A</b></div>
+        <div class="status"><span>Table map</span><b id="calibration-state">Not calibrated</b></div>
+        <div class="status"><span>H2R API</span><b id="api-state">Connecting</b></div>
+        <div class="status"><span>Pi status</span><b id="pi-state">Not connected</b></div>
+      </div>
+      <p id="tracking-state" class="state-copy">Tracking and camera state will appear when the iPhone connects.</p>
+      <p class="section-note">Hand position and PS-02 task phase are not present in the current status payload. Phase data unavailable.</p>
+      <div class="row"><button id="enable-preview" class="primary">Enable simulated target preview</button><button id="hold">Hold</button><button id="estop" class="danger">Latch software E-stop</button></div>
+      <p class="small">Actuator commands are disabled. The Pi WebSocket is status-only; arm calibration remains unset.</p>
+    </section>
+  </div>
+  <div class="subgrid">
     <section class="card"><h2>Workspace calibration · measured points only</h2>
       <p class="small">Select corners in this order: far-left, far-right, near-right, near-left. Enter the corresponding measured table coordinates in millimetres. Image selections are mapped back to raw sensor pixels when the preview is rotated.</p>
       <div class="row"><textarea id="table-corners" class="cal-table" placeholder="x1,y1; x2,y2; x3,y3; x4,y4 (measured mm)"></textarea></div>
       <div class="row"><button id="calibrate" class="primary" disabled>Save workspace map</button></div>
       <p class="readout" id="cal-result">No calibration values are prefilled.</p>
     </section>
-    <section class="card"><h2>H2R simulation-only arm preview</h2>
+    <section class="card"><h2>Advanced telemetry · simulation-only arm</h2>
+      <div class="status-grid"><div class="status"><span>Protocol</span><b id="phone-protocol">H2R1</b></div><div class="status"><span>Frames received</span><b id="frame-count">0</b></div><div class="status"><span>Receive rate</span><b id="frame-rate">N/A</b></div><div class="status"><span>RGB resolution</span><b id="rgb-size">N/A</b></div><div class="status"><span>Depth size</span><b id="depth-size">N/A</b></div><div class="status"><span>Confidence payload</span><b id="confidence-size">N/A</b></div><div class="status"><span>Vision processing</span><b id="vision-ms">N/A</b></div><div class="status"><span>Camera state</span><b id="camera-state">Disconnected</b></div><div class="status"><span>Mode</span><b id="mode-state">simulated</b></div><div class="status"><span>Arm calibration</span><b id="arm-calibration">Not commissioned</b></div></div>
       <svg class="arm" id="arm-preview" viewBox="0 0 360 230" role="img" aria-label="Illustrative H2R simulated arm pose"></svg>
       <p class="readout" id="robot-target">Target preview disabled · no target</p>
       <p class="small">Illustrative software geometry only. It is not measured acrylic-arm calibration. Full Code Red seeded G1 simulation remains available from the top navigation and View menu.</p>
       <p class="readout" id="sort-gate">Sorting execution is preview-only and blocked until measured robot calibration is commissioned.</p>
-    </section>
-    <section class="card"><h2>Application status</h2>
-      <div class="metrics"><div class="metric"><label>H2R API</label><b id="api-state">Connecting</b></div><div class="metric"><label>Simulation mode</label><b id="mode-state">simulated</b></div></div>
-      <p class="small">Original CODE RED VORTEX Studio is the host application. This view reads the existing H2R FastAPI service and keeps camera rendering separate from telemetry updates.</p>
     </section>
   </div>
 </main>

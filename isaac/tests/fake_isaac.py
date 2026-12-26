@@ -55,6 +55,7 @@ class Env:
         self.action = torch.zeros(n, 38)
         self.slip, self.steps = int(os.environ.get("FAKE_SLIP_STEPS", 0)), 0  # env 0 cannot grasp this long
         self.cubes, self.held = {}, {}
+        self.eject, self.settled = int(os.environ.get("FAKE_EJECT", 0)), 0  # env 1: this many sorted steps, then red leaves its bin once
         for name in vars(cfg):
             if name.startswith(("cube_", "extra_")):
                 self.cubes[name] = self._body(torch.zeros(n, 3))
@@ -66,6 +67,11 @@ class Env:
         frames = torch.zeros(n, 256, 256, 3, dtype=torch.uint8)
         sensors = {"camera": T(data=T(output={"rgb": T(torch=frames)}), update=lambda *a, **k: None,
                                set_world_poses_from_view=lambda *a: None)} if hasattr(cfg, "camera") else {}
+        frames[..., 1] = 200  # a green policy frame, to be found again in the PNG and the video inset
+        if hasattr(cfg, "view"):
+            view = torch.zeros(n, 720, 1280, 3, dtype=torch.uint8)
+            sensors["view"] = T(data=T(output={"rgb": T(torch=view)}), update=lambda *a, **k: None,
+                                set_world_poses_from_view=lambda *a: None)
         env = self
 
         class Scene(dict):
@@ -96,15 +102,25 @@ class Env:
     def reset(self):
         self.held.clear()
 
+    def _eject(self):
+        sorted_up = all(any((b.data.root_pos_w.torch[1, :2] - f[1, :2]).abs().max() < 0.05 for f in self.bin_floors.values())
+                        for b in self.cubes.values()) and not any(e == 1 for e, _ in self.held)
+        self.settled = self.settled + 1 if sorted_up else 0
+        if self.settled == self.eject:
+            self.cubes["cube_red"].data.root_pos_w.torch[1] = torch.tensor((0.0, 0.22, 1.005))
+            self.eject = 0
+
     def step(self, a):
         self.steps += 1
+        if self.eject:
+            self._eject()
         n = len(a)
         wr = torch.stack([a[:, 0:3], a[:, 7:10]], 1)
         self.robot.data.body_pos_w.torch[:] = wr
         for e in range(n):
             for hand, slots in enumerate((L_HAND, R_HAND)):
                 closed = float(a[e, 14:][slots].sum()) > 1.0
-                grasp = wr[e, hand] + torch.tensor((-0.042 if hand else 0.042, 0.145, -0.02))
+                grasp = wr[e, hand] + torch.tensor((-0.016 if hand else 0.016, 0.19, -0.004))
                 key = (e, hand)
                 if closed and key not in self.held and not (e == 0 and self.steps < self.slip):
                     for body in self.cubes.values():
@@ -152,20 +168,30 @@ class Client:
 
 class AppLauncher:
     def __init__(self, args):
-        self.app = T(is_running=lambda: True, close=lambda: None)
+        left = [int(os.environ.get("FAKE_APP_CALLS", 0))]  # 0 = the window is never closed
+
+        def is_running():
+            left[0] -= 1
+            return left[0] != 0
+
+        self.app = T(is_running=is_running, close=lambda: None)
 
 
-module("isaaclab")
+module("isaaclab", FAKE=True)  # run records say simulator "fake"
 module("isaaclab.app", AppLauncher=AppLauncher)
 module("isaaclab.assets", RigidObjectCfg=MagicMock())
 module("isaaclab.sensors", CameraCfg=MagicMock())
 module("isaaclab.utils")
+module("isaaclab_visualizers")
+module("isaaclab_visualizers.kit", KitVisualizerCfg=MagicMock())
+module("carb", settings=MagicMock())
 module("isaaclab.utils.math", quat_apply=quat_apply, quat_mul=quat_mul, quat_from_euler_xyz=quat_from_euler_xyz)
 
 
 class BaseSceneCfg:
     def __init__(self, num_envs=1, env_spacing=2.5):
         self.num_envs = num_envs
+        self.light = T(spawn=T(intensity=2000.0))
 
 
 module("common", torch=torch, sim_utils=MagicMock(), configclass=lambda c: c, BaseSceneCfg=BaseSceneCfg,

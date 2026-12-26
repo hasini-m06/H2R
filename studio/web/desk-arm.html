@@ -37,26 +37,28 @@
   #warning { border: 2px solid var(--bad); border-radius: 8px; padding: 12px 16px; margin-top: 12px; }
   #warning h3 { margin: 0 0 6px; color: var(--bad); outline: none; }
   #warning ul { margin: 0; padding-left: 20px; }
-  button:focus-visible, input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
   button { background: #1b2326; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font: inherit; cursor: pointer; }
+  select { background: #1b2326; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px; font: inherit; }
   button.primary { background: var(--lime); color: #10140a; border-color: var(--lime); font-weight: 600; }
   button:disabled { opacity: .45; cursor: default; }
-  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; margin-top: 10px; }
   .metric { background: #0e1214; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
   .metric label { display: block; font: 11px ui-monospace, monospace; letter-spacing: .12em; color: var(--dim); text-transform: uppercase; }
   .metric b { font-size: 19px; }
   .metric small { display: block; min-height: 2.6em; color: var(--dim); font-size: 12px; line-height: 1.3; }
   .mono { font: 13px ui-monospace, monospace; color: var(--dim); }
   ol.steps { margin: 10px 0 0; padding-left: 20px; color: var(--dim); }
-  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } .metrics { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
 <main>
-  <div class="kicker">webcam → 4-servo desk arm · 3D model, or the real kit over USB</div>
+  <div class="kicker">webcam → desk arm · 3D simulation, or the acrylic kit over USB</div>
   <h1>Desk arm</h1>
-  <div class="notice"><b>SIMULATION ONLY · PHYSICAL USB OUTPUT DISABLED.</b> The model follows where your right hand is relative to your shoulder, and your pinch closes its simulated gripper. H2R does not grant this page access to a serial port or send servo commands. Joint limits, weights, grip and shoulder height remain estimates and are not physical calibration.</div>
+  <div class="notice" data-arm="metal"><b>SIMULATION ONLY.</b> This model of the metal arm cannot move a real one: it has not been measured yet, so its lengths, joint limits, weights and even its number of joints are placeholders. Servo strength is the MG996R and MG995 datasheet value at 4.8 V, not a measurement, and the model moves at a calm chosen pace, far below the datasheet speed, so it trails a quick hand. <b>Copy my arm</b> gives the robot's two links the slope of your upper arm and forearm, turns the base where your arm points, and tilts and turns the wrist with your hand. The robot's shoulder is only 10 cm above the table, so when your upper arm hangs down it cannot follow that: it keeps your forearm and stays off the table. Raise your elbow and it copies the slope of both. It has one base for two bones, so an elbow held out to the side is not copied.</div>
+  <div class="notice" data-arm="kit" hidden><b>REAL TRACKING, UNTESTED HARDWARE LINK.</b> The model follows where your right hand is relative to your shoulder, and your pinch closes its gripper. It has no wrist, so tilting or twisting your hand does nothing. The model moves at the speed its Arduino program allows the real servos, about 45° a second, so it trails behind a quick hand. Joint limits, weights, grip and the shoulder height are estimates until the real arm is measured, and the USB link has not been tried on a real arm yet.</div>
   <div class="grid">
     <section class="card">
       <h2>You · webcam (mirrored)</h2>
@@ -72,20 +74,19 @@
       <div class="mono" id="status" role="status" style="margin-top:4px">Loading the tracking models…</div>
       <ol class="steps">
         <li>Stand back until both shoulders, your right elbow and your right hand are in the picture. Keep the camera level.</li>
-        <li><b>Train my range</b> once: 8 poses, about a minute, so your own reach fills the arm's reach.</li>
-        <li>Move your right hand; pinch thumb and finger to close the gripper. If you are lost from view the arm holds still.</li>
-        <li>Sort the cubes into the bins of their colour. With <b>Grab assist</b> on, bring the claw near a cube: it lines up, comes down, grips and lifts by itself, and lets go over the right bin. With it off, you aim, lower your hand and pinch.</li>
+        <li>With <b>Scale my reach</b>, <b>train my range</b> once: 8 poses, about a minute, so your own reach fills the arm's reach. <b>Copy my arm</b> needs no training.</li>
+        <li>Move your right arm; pinch thumb and finger to close the gripper. If you are lost from view the arm holds still.</li>
+        <li>Sort the cubes into the bins of their colour. With <b>Grab assist</b> on, rest the claw near a cube for a moment: it lines up, comes down, grips and lifts by itself, and lets go over the right bin. With it off, you aim, lower your hand and pinch.</li>
       </ol>
     </section>
     <section class="card">
       <h2>Desk arm · seen from behind (matches your mirrored webcam) · drag to look around</h2>
-      <div id="sim"></div>
-      <div class="metrics">
-        <div class="metric"><label>base</label><b id="m-base">—</b><small id="l-base"></small></div>
-        <div class="metric"><label>shoulder</label><b id="m-shoulder">—</b><small id="l-shoulder"></small></div>
-        <div class="metric"><label>elbow</label><b id="m-elbow">—</b><small id="l-elbow"></small></div>
-        <div class="metric"><label>gripper</label><b id="m-gripper">—</b><small id="l-gripper"></small></div>
+      <div class="row" style="margin:0 0 10px">
+        <label>Arm <select id="arm"><option value="metal" selected>Metal arm (simulation only)</option><option value="kit">Acrylic kit, 4 servos</option></select></label>
+        <label>Control <select id="control"><option value="copy" selected>Copy my arm</option><option value="position">Scale my reach</option></select></label>
       </div>
+      <div id="sim"></div>
+      <div class="metrics" id="joints"></div>
       <div class="row">
         <button id="layout">New layout</button>
         <label title="Moves the simulated claw only. It is off while the real arm is connected."><input type="checkbox" id="assist" checked> Grab assist</label>
@@ -94,11 +95,14 @@
       </div>
       <fieldset id="sliders">
         <legend>Move it by hand (webcam off)</legend>
+        <div style="grid-column: 1 / -1; font-size: 13px; color: var(--dim)">Keyboard: arrows move left, right and reach; W / S raise and lower; Space opens or closes the gripper.</div>
         <label>Left / right<input type="range" id="s-side" min="-1" max="1" step="0.01"></label>
         <label>Height<input type="range" id="s-up" min="-1" max="1" step="0.01"></label>
         <label>Reach<input type="range" id="s-reach" min="0" max="1" step="0.01"></label>
         <label>Gripper<input type="range" id="s-grip" min="0" max="90" step="1"></label>
       </fieldset>
+      <div class="mono" data-arm="metal" style="margin-top:10px">Real arm: not available for the metal arm. Nothing on this page is sent to it until it is measured.</div>
+      <div data-arm="kit" hidden>
       <div class="row">
         <button id="connect">Connect real arm (USB)</button>
         <button id="disconnect" disabled>Disconnect</button>
@@ -113,6 +117,7 @@
         <div class="row"><button id="w-go">Hands are clear, connect</button><button id="w-no">Not now</button></div>
       </section>
       <div class="mono" id="usb" role="status" style="margin-top:8px">Real arm: not connected.</div>
+      </div>
     </section>
   </div>
 </main>
@@ -122,7 +127,11 @@
 <script src="core/physics.js"></script>
 <script src="core/physics-grasp.js"></script>
 <script src="core/world.js"></script>
+<script src="core/robot.js"></script>
+<script src="core/teleop.js"></script>
+<script src="core/desk-arm-metal.js"></script>
 <script src="core/desk-arm-physics.js"></script>
 <script type="module" src="ui/desk-arm.js"></script>
+<script src="ui/nav.js"></script>
 </body>
 </html>

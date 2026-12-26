@@ -1,7 +1,7 @@
 """Test stand-in for the model: GR00T N1.6's own server and validators, echoing the state as the action.
 
 Run with the N1.6 venv and PYTHONPATH=Isaac-GR00T: fake_server.py PORT [so101]
-The instructions "nan", "zero" and "fail" produce broken replies for policy_client.py --self-test.
+The instructions "nan" and "fail" produce broken replies for policy_client.py --self-test.
 """
 
 import sys
@@ -31,15 +31,15 @@ class FakePolicy(BasePolicy):
     def _get_action(self, observation, options=None):
         text = observation["language"]["annotation.human.task_description"][0][0]
         assert text != "fail", "requested failure"
-        out = {k: np.repeat(v, 16, axis=1) for k, v in observation["state"].items()}
+        state = observation["state"]
+        out = {k: np.repeat(v, 16, axis=1) for k, v in state.items() if k in self.modality_configs["action"].modality_keys}
         if SO101:
             out["single_arm"][0, :, 0] += 0.01 * np.arange(16, dtype=np.float32)  # marks the step order
             return out, {}
-        out["hands"][0, :, 0] += np.arange(16, dtype=np.float32)  # marks the step order
+        out["left_grip"], out["right_grip"] = (np.repeat(state["hands"][..., i:i + 1], 16, axis=1) for i in (0, 5))
+        out["left_wrist_pos"][0, :, 0] += np.arange(16, dtype=np.float32)  # marks the step order
         if text == "nan":
-            out["hands"][0, 5, 3] = np.nan
-        if text == "zero":
-            out["left_wrist_eef_9d"][0, 2, 3:] = 0
+            out["left_wrist_pos"][0, 5, 1] = np.nan
         return out, {}
 
     def get_modality_config(self):

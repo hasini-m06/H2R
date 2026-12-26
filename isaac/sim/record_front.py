@@ -1,5 +1,6 @@
 """Front-view videos of expert.py: a snapshot of it with video always on and no dataset. PREVIEW=<dir> saves stills there instead."""
 import argparse
+import hashlib
 import itertools
 import queue
 import sys
@@ -10,22 +11,27 @@ import subprocess
 import time
 from pathlib import Path
 
+import isaaclab
 from isaaclab.app import AppLauncher
 
 p = argparse.ArgumentParser()
 p.add_argument("--task", choices=["sort", "stack"], default="sort")
 p.add_argument("--seeds", type=int, nargs=2, default=[9000, 9015])
-p.add_argument("--record", help="directory for dataset episodes with 256x256 camera frames (successes only)")
+p.add_argument("--record", help="directory for dataset episodes with 256x256 camera frames (first-try successes only)")
 p.add_argument("--dump", help="directory for state/action episodes, no cameras (first-try successes only)")
 p.add_argument("--video", action="store_true", help="no effect: video is on unless --no-video or --play")
 p.add_argument("--no-video", action="store_true", help="skip the 1280x720 view camera and its encoders (much faster)")
 p.add_argument("--batch", type=int, help="simulate this many seeds at once, one batch after another (default: all)")
 p.add_argument("--groot", metavar="HOST:PORT", help="a GR00T server (groot/serve.sh) replaces the scripted expert")
 p.add_argument("--disturb", action="store_true")
+p.add_argument("--handover", type=int, default=0, help="with --groot (diagnostic): the scripted expert drives the first N steps, then the model")
 p.add_argument("--assist", action="store_true",
                help="with --groot: framework/models/assisted.py detects failures and lets a scripted policy recover")
 p.add_argument("--policy", help="bc.py checkpoint that replaces the scripted expert")
 p.add_argument("--live", action="store_true")
+p.add_argument("--light", type=float, default=1.0, help="dome light intensity multiplier")
+p.add_argument("--table-color", type=float, nargs=3, metavar=("R", "G", "B"), help="table colour, 0..1")
+p.add_argument("--cube-shade", type=float, default=1.0, help="cube brightness multiplier, 0.3..1.5")
 p.add_argument("--play", action="store_true", help="one robot; type a colour to move that cube while it works")
 p.add_argument("--tag", default=time.strftime("%m%d_%H%M%S"), help="suffix of the result JSON")
 args = p.parse_args()
@@ -36,6 +42,8 @@ if learned and (args.record or args.dump or (args.policy and args.groot)):
     p.error("--policy/--groot are evaluation only, and only one of them")
 if args.assist and not (args.groot and args.task == "sort" and not args.disturb):
     p.error("--assist needs --groot and --task sort, without --disturb (the assist layer ignores extra cubes)")
+if not (0 < args.light <= 10 and 0.3 <= args.cube_shade <= 1.5 and all(0 <= v <= 1 for v in args.table_color or ())):
+    p.error("--light is in (0, 10], --cube-shade in [0.3, 1.5], --table-color channels in [0, 1]")
 if args.batch and (args.seeds[1] - args.seeds[0] + 1) % args.batch:
     p.error("the number of seeds must be a multiple of --batch")
 PREVIEW = os.environ.get("PREVIEW")
@@ -50,14 +58,18 @@ from isaaclab.assets import RigidObjectCfg
 from isaaclab.sensors import CameraCfg
 from isaaclab.utils.math import quat_apply, quat_from_euler_xyz, quat_mul
 
+import run_record
 from recorder import ENV, Recorder
 from scene import *
 
 ORDER = ("red", "blue", "yellow")
 SIZE, B = WEB["cube"], WEB["bin"]
-OFF = (0.042, 0.145, -0.02)  # cube minus wrist at a good grasp, before rotation (x mirrored for the right hand)
+# cube minus wrist at a good grasp, before rotation (x mirrored for the right hand). y: with the wrist closer than
+# about 0.17 the fingers reach past the cube into the front wall of the bins, and far cubes are missed.
+OFF = (0.016, 0.19, -0.004)
 YAW, PITCH = 0.0, 0.0  # degrees: fingers turned inward / tipped down, so they stay clear of the bin walls
 MAX_STEPS = 3600
+SETTLE = 60  # steps from the reset pose to idle, before the first recorded frame or policy query
 seeds = list(range(args.seeds[0], args.seeds[1] + 1))
 check_seeds(seeds)
 n = 1 if args.play else args.batch or (min(len(seeds), 16) if args.live else len(seeds))
@@ -79,10 +91,13 @@ class SceneCfg(BaseSceneCfg):
 
 
 cfg = SceneCfg(num_envs=n, env_spacing=2.5)
-cfg.table = box("Table", (0.0, 0.35, TOP - 0.025), (0.84, 0.54, 0.05), (0.45, 0.35, 0.25))
+cfg.table = box("Table", (0.0, 0.35, TOP - 0.025), (0.84, 0.54, 0.05), tuple(args.table_color or (0.45, 0.35, 0.25)))
+if args.light != 1:
+    cfg.light.spawn.intensity *= args.light
 for k, name in enumerate(NAMES):
     c = ORDER[COLOUR[k]]
-    setattr(cfg, name, cube(name.title(), (0.2 * (COLOUR[k] - 1), 0.5 + 0.1 * (k // 3), TOP + SIZE / 2), SIZE, RGB[c]))
+    setattr(cfg, name, cube(name.title(), (0.2 * (COLOUR[k] - 1), 0.5 + 0.1 * (k // 3), TOP + SIZE / 2), SIZE,
+                            tuple(min(1.0, v * args.cube_shade) for v in RGB[c])))
 if M > 3:
     cfg.shelf = box("Shelf", (0.0, -0.5, 0.05), (0.6, 0.12, 0.05), (0.2, 0.2, 0.2))
 for i, c in enumerate(ORDER):  # kinematic so each env can have its own bin colour order
@@ -112,6 +127,19 @@ print(f"{TITLE}: starting {n} environments", flush=True)
 env = make_env(cfg, viewer)
 print(f"{TITLE}: simulator ready", flush=True)
 client = None
+sent, first_sent = [None] * n, [None] * n  # per env: the camera frame last / first sent to the policy
+RUN_MODE = "assisted" if args.assist else "model" if learned else "scripted"
+GIT = run_record.git_info()
+
+
+def ask(e, state, frame, text):
+    """The only call that reaches the model, so what it saw is what gets recorded and shown."""
+    sent[e] = frame.copy()
+    if first_sent[e] is None:
+        first_sent[e] = sent[e]
+    return client.get_action(state, frame, text)
+
+
 if args.groot:
     sys.path.append(str(Path(__file__).resolve().parents[1] / "groot"))
     from policy_client import INSTRUCTIONS, PolicyClient
@@ -128,12 +156,15 @@ if args.assist:
         """The client above as a framework policy."""
         name = "groot"
 
+        def __init__(self, e):
+            self.e = e
+
         def load(self):
             pass
 
         def predict(self, obs):
             # only the rows the loop executes, so the safety gate does not count rows that never run
-            return ActionChunk(client.get_action(obs.state, obs.frames["ego_view"], obs.instruction)[:8])
+            return ActionChunk(ask(self.e, obs.state, obs.frames["ego_view"], obs.instruction)[:8])
 
     # AssistedPolicy counts chunks of 16 rows; this loop executes 8, so twice as many give the same time
     knowledge = json.loads(KNOWLEDGE.read_text())
@@ -415,7 +446,7 @@ def assist_policy(e, bins):
         name="cube_sort", instructions={}, success=None,
         objects=tuple(TaskObject(f"cube_{c}", c) for c in ORDER),
         targets=tuple(TargetZone(f"bin_{c}", tuple(bins[e, i].tolist()), half) for i, c in enumerate(ORDER)))
-    return AssistedPolicy(Served(), task, lambda: dict(zip(NAMES, cube_positions()[e].numpy())), knowledge,
+    return AssistedPolicy(Served(e), task, lambda: dict(zip(NAMES, cube_positions()[e].numpy())), knowledge,
                           horizon=8, off=OFF, closed_hands=(closed[0] + closed[1]).numpy())
 
 
@@ -433,6 +464,9 @@ def episode(batch):
             place(f"bin_{c}_{part}", torch.cat([bins[:, i], T((TOP,)).expand(n, 1)], 1) + T(off))
     for k in range(3, M):
         place(NAMES[k], T(PARK[k]).expand(n, 3))
+    rest = torch.cat([idle[0], QW, idle[1], QW, torch.zeros(24)]).expand(n, 38).to(dev)
+    for _ in range(SETTLE):  # every episode, recorded or evaluated, starts from the same pose
+        env.step(rest)
     for _ in range(3 if cams else 0):
         env.sim.render()  # otherwise the first recorded frame predates the camera pose
         for cam in cams.values():
@@ -454,7 +488,12 @@ def episode(batch):
     fix = torch.zeros(n, 2, 3)
     logs = [{"state": [], "action": [], "frames": []} for _ in range(n)]
     rec = Recorder() if args.video and not (PREVIEW or args.live) else None  # live must not overwrite saved videos
-    results = [None] * n
+    results, records = [None] * n, [None] * n
+    sent[:], first_sent[:] = [None] * n, [None] * n
+    colours = [ORDER[c] for c in COLOUR]
+    trackers = [run_record.Tracker(colours, {c: bins[e, i].numpy() for i, c in enumerate(ORDER)} if args.task == "sort" else None,
+                                   OFF, half, TOP + B["height"] + SIZE / 2) for e in range(n)]
+    hands_shut = [c.numpy() for c in closed]
     mode = ("assisted_" if args.assist else "") + ("groot_" if args.groot else "policy_" if args.policy else "") + args.task + ("_disturbed" if args.disturb else "")
 
     def finish(e, end, pos):
@@ -467,6 +506,13 @@ def episode(batch):
             "attempts": planner.attempts[e], "attempt_log": planner.history[e], "events": events[e], "steps": end,
             "start": [[round(float(v), 3) for v in q] for q in start_xy[e]],
             "final": {NAMES[k]: [round(float(v), 3) for v in pos[e, k]] for k in there}}
+        track = trackers[e]
+        labels = track.finish(end, pos[e].numpy(), ok)
+        retries = sum(max(0, track.attempts[k] - 1) for k in there)
+        if learned:  # the planner never ran: count what the hands did
+            r.update(attempts=sum(track.attempts), retries=retries)
+        records[e] = record(e, end, r, [{"color": colours[k], "outcome": "sorted" if ok[k] else "failed", "label": labels[k],
+                                         "attempts": track.attempts[k]} for k in there], retries)
         if args.assist:  # learned_success only if the layer never changed an action
             r["outcome"] = assist[e].end_episode(r["success"])
             r["assist_events"] = assist[e].episodes[-1]["events"]
@@ -477,7 +523,8 @@ def episode(batch):
             return  # only successful demonstrations are training data
         text = {"sort": "sort each cube into the bin of its colour", "stack": "stack the red, blue and yellow cubes"}[args.task]
         lineage = WEB["layouts"][str(batch[e])].get("lineage")  # to_lerobot copies it into meta/episodes.jsonl
-        if args.record:
+        clean = r["attempts"] == len(there) - (args.task == "stack")  # red stays put in a stack
+        if args.record and clean:  # a missed grasp would teach the model to miss
             write_npz(Path(args.record) / f"episode_{batch[e] * 2 + (args.task == 'stack'):06d}.npz",
                       seed=batch[e], instruction=text, **data,
                       **({"augmentation": json.dumps(lineage)} if lineage else {}))
@@ -486,18 +533,44 @@ def episode(batch):
             write_npz(Path(args.dump) / f"{args.task}_{batch[e]:05d}.npz", state=data["state"], action=data["action"],
                       seed=batch[e], task=args.task, cubes=start_xy[e].numpy(), bins=task_bins[e].numpy())
 
+    def record(e, end, r, cubes, retries):
+        seed, lay = batch[e], WEB["layouts"][str(batch[e])]
+        return {
+            "schema": "code-red/run@1", "run_id": run_record.new_id(RUN_MODE, args.task, seed),
+            "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "simulator": "fake" if getattr(isaaclab, "FAKE", False) else "isaac", "fixture": False,
+            "task": args.task + ("_disturbed" if args.disturb else ""), "seed": seed, "mode": RUN_MODE, "policy": policy, "checkpoint": checkpoint, "git": GIT,
+            "args": run_record.public_args(sys.argv[1:]),
+            "layout": {"cubes": lay["cubes"], "bins": lay["bins"], "pick_order": lay.get("pick_order")},
+            "variation": {"light": args.light, "table": args.table_color, "cube_shade": args.cube_shade},
+            "source": run_record.source(lay, seed), "success": r["success"], "cubes": cubes,
+            "attempts": sum(trackers[e].attempts), "retries": retries, "drops": trackers[e].drops, "falls": None,
+            "time_s": end / 20, "events": sorted(trackers[e].events, key=lambda v: v["t"])}
+
     pos = cube_positions()
+    checkpoint, policy = None, {"kind": "scripted", "name": "record_front planner"}
     if args.policy:
         import bc
 
         horizon = bc.load(args.policy).ck["horizon"]
+        with open(args.policy, "rb") as f:
+            digest = hashlib.sha256()
+            for part in iter(lambda: f.read(1 << 20), b""):
+                digest.update(part)
+        name = "/".join(Path(args.policy).resolve().parts[-2:])
+        checkpoint, policy = {"name": name, "sha256": digest.hexdigest()}, {"kind": "bc", "name": name}
     elif args.groot:
         horizon = MAX_STEPS
         client._request("reset", {"options": None})
-    else:
-        for e in range(n):  # short settle with both hands idle, then plan
+        checkpoint = run_record.served_checkpoint(args.groot)
+        policy = {"kind": "groot", "name": checkpoint["name"] if checkpoint else "GR00T (checkpoint not recorded)"}
+        for e in range(n if args.handover else 0):  # the expert needs its planner started
             planner.phase[e] = ID["home"]
             planner.start(e, "home")
+    else:
+        for e in range(n):  # already at idle: plan on the first step
+            planner.start(e, "home")
+            planner.t[e] = PHASES[ID["home"]][1]
 
     queues, streak = [[] for _ in range(n)], [0] * n
     assist = [assist_policy(e, bins) for e in range(n)] if args.assist else None
@@ -508,7 +581,11 @@ def episode(batch):
             raise SystemExit
         pos, wr = cube_positions(), wrists()
         while args.play and not typed.empty():
-            user_move(typed.get(), pos, planner, wr, rngs[0])
+            colour = typed.get()
+            user_move(colour, pos, planner, wr, rngs[0])
+            if colour in ORDER:
+                trackers[0].reset(ORDER.index(colour))
+                trackers[0].event(step, "disturb", ORDER.index(colour))
             pos = cube_positions()
         for e in range(n):
             if step == when[e]:
@@ -517,20 +594,31 @@ def episode(batch):
                     pos[e, NAMES.index(ev["cube"])] = T((*ev["to"], TOP + SIZE / 2))
                 if events[e]:
                     done_at[e] = None
-        if args.groot:
+                for ev in events[e]:
+                    trackers[e].reset(NAMES.index(ev["cube"]))
+                    trackers[e].event(step, "disturb", NAMES.index(ev["cube"]))
+        if args.groot and step >= args.handover:
             if not all(queues):  # execute 8 of the 16 predicted steps, then look again
                 state, frames = read_state(env).cpu().numpy(), rgb("camera")
                 text = INSTRUCTIONS[args.task]
                 if assist:
-                    chunks = [assist[e].predict(Observation(state[e], {"ego_view": frames[e]}, text)).actions for e in range(n)]
+                    chunks = []
+                    for e in range(n):
+                        seen = len(assist[e].events)
+                        chunks.append(assist[e].predict(Observation(state[e], {"ego_view": frames[e]}, text)).actions)
+                        for ev in assist[e].events[seen:]:
+                            if ev["took_over"]:
+                                trackers[e].event(step, "assist", colour=ev["cube"].split("_")[-1])
                 else:
-                    chunks = [client.get_action(state[e], frames[e], text) for e in range(n)]
+                    chunks = [ask(e, state[e], frames[e], text) for e in range(n)]
                 queues = [list(chunk[:8]) for chunk in chunks]
             a = torch.from_numpy(np.stack([q.pop(0) for q in queues])).to(dev)
             for e in range(n):  # solved = every cube in place for 2 s
                 streak[e] = streak[e] + 1 if all(c for c, there in zip(correct(e, pos, present, bins), present[e]) if there) else 0
                 if streak[e] >= 40 and done_at[e] is None:
                     done_at[e] = step
+                elif not streak[e]:
+                    done_at[e] = None  # the model undid its own sort: keep counting what it does next
         elif args.policy:
             a = bc.act(read_state(env), start_xy.to(dev), task_bins.to(dev), step)
         else:
@@ -545,6 +633,12 @@ def episode(batch):
             planner.step()
             cmd = planner.ref + fix
             a = torch.cat([cmd[:, 0], planner.quat[:, 0], cmd[:, 1], planner.quat[:, 1], planner.h], 1).to(dev)
+        hands = a[:, 14:].cpu().numpy()
+        for e in range(n):
+            if results[e] is None and done_at[e] is None:  # frozen once solved; a disturbance reopens it
+                shut = [float(hands[e] @ c / (c @ c)) for c in hands_shut]
+                trackers[e].update(step, pos[e].numpy(), wr[e].numpy(), shut,
+                                   correct(e, pos, present, bins), present[e].numpy())
         if args.record or args.dump:  # observation t is read before action t is applied
             state, act = read_state(env).cpu().numpy(), a.cpu().numpy()
             frames = rgb("camera") if args.record else None
@@ -564,9 +658,14 @@ def episode(batch):
             if step == 300:
                 raise SystemExit
         if rec:
-            rec.add(rgb("view"))
+            view = rgb("view")
+            for e in range(n):
+                if sent[e] is not None:  # the frame the policy last got, held between queries: not a fresh render
+                    size = len(sent[e])
+                    view[e, 8:8 + size, -8 - size:-8] = sent[e]
+            rec.add(view)
         env.step(a)
-        if not learned:
+        if not learned or step < args.handover:
             fix = (fix + 0.08 * (planner.ref - wrists())).clamp(-0.08, 0.08)
         if step % 100 == 0:
             pos = cube_positions()
@@ -584,8 +683,17 @@ def episode(batch):
     for e in range(n):
         if results[e] is None:
             finish(e, done_at[e] or step + 1, pos)
-    if rec:
-        rec.finish(results)
+    note = (("FAKE SIM  " if getattr(isaaclab, "FAKE", False) else "") + f"{policy['kind']}  checkpoint {checkpoint['sha256'][:12] if checkpoint else 'not recorded'}  mode {RUN_MODE}"
+            f"  ASSIST {'ON' if args.assist else 'OFF'}" + ("  inset: policy camera" if args.groot else ""))
+    try:
+        if rec:
+            rec.finish(results, note if learned else None)
+    finally:  # a failed encode must not lose the records
+        for e in range(n):
+            try:
+                run_record.write(records[e], rec.paths.get(e) if rec else None, first_sent[e])
+            except OSError as err:
+                print(f"{TITLE}: run record for seed {batch[e]} not written: {err}", flush=True)
     return results
 
 
@@ -598,9 +706,15 @@ def write_npz(path, **arrays):
 
 
 def report(results):
-    print(f"EXPERT task={results[0]['task']} episodes={len(results)} full_success={sum(r['success'] for r in results)}"
+    label = {"scripted": "EXPERT", "model": "MODEL", "assisted": "ASSISTED"}[RUN_MODE]
+    if learned:  # one attempt on every cube that needed one; attempts <= cubes would pass an idle tracker
+        first_try = sum(r["success"] and not r["retries"] and r["attempts"] == r["cubes_present"] - (args.task == "stack")
+                        for r in results)
+    else:
+        first_try = sum(r["success"] and r["attempts"] <= r["cubes_present"] for r in results)
+    print(f"{label} task={results[0]['task']} episodes={len(results)} full_success={sum(r['success'] for r in results)}"
           f" cubes={sum(r['cubes_correct'] for r in results)}/{sum(r['cubes_present'] for r in results)}"
-          f" first_try={sum(r['success'] and r['attempts'] <= r['cubes_present'] for r in results)}", flush=True)
+          f" first_try={first_try}", flush=True)
     if args.assist:
         count = lambda outcome: sum(r["outcome"] == outcome for r in results)
         print(f"ASSIST episodes={len(results)} learned_success={count('learned_success')}"

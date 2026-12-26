@@ -1,8 +1,7 @@
-// Robot-hand side of the cube physics: a friction-limited spring grasp and a kinematic palm collider.
+// Robot-hand side of the cube physics: a friction-limited spring grasp.
 // Held cube: the runner sets cube.grip = { target: {x,y,z}, vel: [vx,vy,vz], strength, rot } every step; the spring
 // pulls the (dynamic) cube to target + vel*t, critically damped, but its force is capped at mu * grip force
 // (grip force scales with finger closure `strength`), so a hard enough pull makes the cube slip out.
-// Palm: world.hands = [{arm, pos: {x,y,z} grasp point, vel}] become small boxes above the grasp point.
 // Classic script: loaded after physics.js (it extends CR.physics).
 (function () {
   const CR = (globalThis.CR = globalThis.CR || {});
@@ -13,7 +12,6 @@
   const GRIP_MU = 0.9; // rubberised fingertip friction
   const GRIP_FORCE = 2.5; // N of normal force at full closure
   const SLIP_DIST = 0.02; // m: a cube this far from where the hand holds it has slipped out
-  const HAND = { up: 0.048, half: [0.02, 0.015, 0.02] }; // palm box above the grasp point: its underside clears a cube top by 8 mm
 
   const qmul = (a, b) => ({
     w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
@@ -37,33 +35,15 @@
     c.spin = add(c.spin, scale(orientationAccel(c.rot, g.rot, c.spin), h));
   }
 
-  // Box corners plus points along its top and bottom edges (so a cube face can be hit between its sample points).
-  const HAND_POINTS = (() => {
-    const [hx, hy, hz] = HAND.half, pts = [];
-    const n = Math.round((2 * hx) / CR.physics.EDGE_STEP);
-    for (const y of [-hy, hy]) for (let i = 0; i <= n; i++) {
-      const u = -hx + (2 * hx * i) / n;
-      for (const s of [-1, 1]) pts.push([u, y, s * hz], [s * hx, y, u]);
-    }
-    return pts;
-  })();
-
-  // Palm colliders `elapsed` seconds into the step: the hand moves at constant velocity within a step.
-  function handBoxes(hands, elapsed) {
-    return (hands || []).map((hd) => {
-      const c = [hd.pos.x + hd.vel[0] * elapsed, hd.pos.y + HAND.up + hd.vel[1] * elapsed, hd.pos.z + hd.vel[2] * elapsed];
-      return { c, h: HAND.half, edges: HAND_POINTS, rel: true, v: hd.vel, arm: hd.arm };
-    });
-  }
-
   // Hand a robot- or user-held cube back to free physics; it keeps its current velocity.
   function letGo(cube) {
+    cube.leaving = cube.grip ? cube.heldBy : null; // no contact with that robot hand until the cube is out of its fingers
     cube.heldBy = null;
     cube.grip = null;
     cube.resting = false;
     cube.calm = 0;
   }
 
-  CR.grasp = { HOLD_W, GRIP_MU, GRIP_FORCE, SLIP_DIST, HAND, applyGrip, handBoxes, letGo };
+  CR.grasp = { HOLD_W, GRIP_MU, GRIP_FORCE, SLIP_DIST, applyGrip, letGo };
   if (typeof module !== 'undefined') module.exports = CR;
 })();

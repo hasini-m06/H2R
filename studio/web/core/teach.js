@@ -179,8 +179,9 @@
 
   // ---- policy ----
   const H = () => G().H;
-  const TOL = { xz: 0.012, coarse: 0.04, y: 0.012, near: 0.035 };
-  const CART_SPEED = 0.35;
+  const TOL = { xz: 0.012, coarse: 0.04, y: 0.012, near: 0.035, sure: 0.007 };
+  const LOW = 0.015; // m above the goal: below this the hand is level with the cube
+  const CART_SPEED = 0.25; // m/s unless the demonstration taught another speed
   const d3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
   const inBin = (p, bin) => Math.abs(p.x - bin.x) < 0.05 && Math.abs(p.z - bin.z) < 0.05 && p.y < H().drop - 0.005;
 
@@ -196,7 +197,8 @@
     const off = dist(ee, goal), high = ee.y > H().hover - 0.05;
     if (off > TOL.coarse) return high ? { pos: { x: goal.x, y: H().hover, z: goal.z }, phase: 'approach' } : { pos: { x: ee.x, y: H().hover, z: ee.z }, phase: 'lift' };
     if (off > TOL.xz && high) return { pos: { x: goal.x, y: H().hover, z: goal.z }, phase: 'align' };
-    return { pos: { x: goal.x, y: goalY, z: goal.z }, phase: 'descend', arrived: Math.abs(ee.y - goalY) < TOL.y && off < TOL.xz * 1.5 };
+    if (off > TOL.xz * 1.5 && ee.y < goalY + LOW) return { pos: { x: ee.x, y: H().hover, z: ee.z }, phase: 'lift' }; // off target and already low: up again, not sideways into the cube
+    return { pos: { x: goal.x, y: goalY, z: goal.z }, phase: 'descend', arrived: Math.abs(ee.y - goalY) < TOL.y && off < TOL.xz * 0.5 };
   }
 
   // Profile at fraction s, with the straight chord between its endpoints removed so the path lands on the bin.
@@ -226,10 +228,11 @@
       }
       return { pos: a.pos, grip: 1, phase: a.phase === 'descend' ? 'lower' : 'transport' };
     }
-    if (grip > 0.5 && !(cube && d3(ee, cube) < TOL.near)) return { pos: { x: ee.x, y: H().hover, z: ee.z }, grip: 0, phase: 'retreat' }; // missed grasp: reopen and retry
+    if (grip > 0.5 && !(cube && d3(ee, cube) < TOL.near)) return { pos: ee, grip: 0, phase: 'retreat' }; // missed grasp: reopen and retry
     if (grip > 0.5) return { pos: ee, grip: 1, phase: 'grasp' };
     const a = approach(ee, cube, cube.y);
-    return { pos: a.pos, grip: a.arrived ? 1 : 0, phase: a.phase };
+    if (a.phase === 'descend' && ee.y > H().hover - 0.02 && cube.unsure > TOL.sure) return { pos: { x: cube.x, y: H().hover, z: cube.z }, grip: cube.open, phase: 'align' }; // look again before going down
+    return { pos: a.pos, grip: a.arrived ? 1 : cube.open, phase: a.phase };
   }
 
   const armFor = (color, cube, mem) => (mem && mem.latched === color && mem.arm ? mem.arm : R().nearestArm(cube)); // latched, else nearer hand
@@ -254,7 +257,7 @@
       let cmd = { pos: rb.fk(arm, rb.homeQ(arm)).ee, grip: 0 };
       if (task && task.arm === arm) {
         const b = bins[task.color], place = { x: b.x + ctx.dx, z: b.z + ctx.dz };
-        cmd = expert(ee, im.grip[arm], im.held[arm], im.cubes[task.color], place, ctx);
+        cmd = expert(ee, im.grip[arm], im.held[arm], rb.reachGoal(arm, ee, im.cubes[task.color], Object.values(im.cubes).filter(Boolean)), place, ctx);
         phase = cmd.phase;
       }
       const goal = rb.ik(arm, stepToward(ee, cmd.pos, (cmd.speed || CART_SPEED) * dt)).q;

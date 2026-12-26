@@ -40,7 +40,7 @@ for ((i = 0; s <= l && i < ${STOP:-99}; i++, s += b)); do : >front_sort_${s}_$ta
         mark = logs / "human-train-10.done"
         (logs / "front_sort_10_human-train.json").touch()  # first batch already on disk
         run = "record human train 10 15 --no-video --batch 2"
-        self.assertEqual(self.sh(run, ISAAC_PY=str(py), STOP="1").returncode, 0)
+        self.assertNotEqual(self.sh(run, ISAAC_PY=str(py), STOP="1").returncode, 0)  # a crash must stop the pipeline
         self.assertFalse(mark.exists())
         mark.touch()  # a wrong mark must not hide the missing batch
         self.sh(run, ISAAC_PY=str(py))
@@ -67,15 +67,17 @@ for ((i = 0; s <= l && i < ${STOP:-99}; i++, s += b)); do : >front_sort_${s}_$ta
 
     def test_eval_needs_every_batch(self):
         log = self.tmp / "eval.log"
-        log.write_text("EXPERT a\nEXPERT b\n")
-        self.assertEqual(self.sh(f"complete {log} 2").returncode, 0)
+        log.write_text("EXPERT a\nMODEL b\nASSISTED c\nASSIST episodes=1\n")
+        self.assertEqual(self.sh(f"complete {log} 3").returncode, 0)
         self.assertNotEqual(self.sh(f"complete {log} 4").returncode, 0)
 
 
 class TrainSh(Base):
-    def train(self, probe="", valid=0):
+    def train(self, probe="", valid=0, resume=0):
         py = stub(self.tmp / "py", f'''case "$*" in
 *validate_dataset.py*) echo validate >>{self.tmp}/calls; exit {valid};;
+*--trim-stats*) exit 0;;
+*--same-actions*) exit {resume};;
 *"--max-steps 20"*) echo probe >>{self.tmp}/calls; {f'echo "{probe}" >&2; exit 1' if probe else 'exit 0'};;
 *) echo "train $GROOT_DIT_BLOCKS" >>{self.tmp}/calls;; esac''')
         stub(self.tmp / "git", "echo ref")
@@ -97,6 +99,12 @@ class TrainSh(Base):
         code, calls, recipe = self.train(probe="KeyError: modality")
         self.assertNotEqual(code, 0)
         self.assertEqual((calls, recipe.exists()), (["validate", "probe"], False))
+
+    def test_checkpoint_with_another_action_layout_is_not_resumed(self):
+        (self.tmp / "ckpt/human/checkpoint-10").mkdir(parents=True)
+        for verdict, trained in ((1, False), (0, True)):
+            code, calls, _ = self.train(resume=verdict)
+            self.assertEqual((code == 0, "train 4" in calls), (trained, trained))
 
     def test_invalid_data_stops_before_the_probe(self):
         code, calls, _ = self.train(valid=1)

@@ -13,9 +13,13 @@
   const DENOISE_STEPS = 4;
   const NOISE_STD = 0.5;
   const H = { hover: 0.88, drop: 0.85, liftClear: 0.87 }; // absolute heights over the 0.75 m table
-  const TOL = { xz: 0.012, coarse: 0.04, y: 0.012, near: 0.035 };
+  const TOL = { xz: 0.012, coarse: 0.04, y: 0.012, near: 0.035, sure: 0.007 };
+  const LOW = 0.015; // m above the goal: below this the hand is level with the cube
   const BIN_INNER = 0.05; // = CR.world.BIN.inner
-  const CART_SPEED = 0.35; // m/s, straight-line Cartesian moves keep the hand at hover height
+  // m/s along straight Cartesian moves: travel at hover height, careful near the cube and bin, easing in over the last cm
+  const SPEED = { travel: 0.25, careful: 0.18, ease: 8, creep: 0.08 }; // ease: 1/s, speed per metre still to go
+  const CAREFUL = ['descend', 'lower', 'lift'];
+  const GRIP_SPEED = 4; // closure per second: the fingers take a quarter of a second to close or open
 
   const MODEL_CARD = {
     name: 'GR00T-N1.6-like mock',
@@ -48,7 +52,8 @@
       return high ? { pos: { x: goal.x, y: H.hover, z: goal.z }, phase: 'approach' } : { pos: { x: ee.x, y: H.hover, z: ee.z }, phase: 'lift' };
     }
     if (off > TOL.xz && high) return { pos: { x: goal.x, y: H.hover, z: goal.z }, phase: 'align' };
-    const arrived = Math.abs(ee.y - goalY) < TOL.y && off < TOL.xz * 1.5;
+    if (off > TOL.xz * 1.5 && ee.y < goalY + LOW) return { pos: { x: ee.x, y: H.hover, z: ee.z }, phase: 'lift' }; // off target and already low: up again, not sideways into the cube
+    const arrived = Math.abs(ee.y - goalY) < TOL.y && off < TOL.xz * 0.5;
     return { pos: { x: goal.x, y: goalY, z: goal.z }, phase: 'descend', arrived };
   }
 
@@ -56,16 +61,20 @@
   function expert(ee, grip, held, cube, bin) {
     if (held) {
       const a = approach(ee, bin, H.drop);
-      if (a.arrived) return { pos: a.pos, grip: 0, phase: 'release' }; // must win over "finish closing" or release deadlocks
+      const opening = grip < 0.95 && dxz(ee, bin) < TOL.coarse && ee.y < H.drop + 2 * TOL.y; // once begun, camera noise must not re-close it
+      if (a.arrived || opening) return { pos: a.pos, grip: 0, phase: 'release' }; // must win over "finish closing" or release deadlocks
       if (grip < 0.95) return { pos: ee, grip: 1, phase: 'grasp' };
       if (a.phase === 'lift') return { pos: a.pos, grip: 1, phase: 'lift' };
       if (a.phase !== 'descend') return { pos: a.pos, grip: 1, phase: 'transport' };
       return { pos: a.pos, grip: 1, phase: 'lower' };
     }
-    if (grip > 0.5 && !(cube && d3(ee, cube) < TOL.near)) return { pos: { x: ee.x, y: H.hover, z: ee.z }, grip: 0, phase: 'retreat' };
-    if (grip > 0.5) return { pos: ee, grip: 1, phase: 'grasp' };
+    if (grip > 0.02 && dxz(ee, bin) < TOL.coarse && ee.y < H.drop + 2 * TOL.y) return { pos: ee, grip: 0, phase: 'release' }; // the cube is falling out: do not close on it again
+    if (grip > 0.5 && !(cube && d3(ee, cube) < TOL.near)) return { pos: ee, grip: 0, phase: 'retreat' };
+    // fingers already closing on the cube: finish, whatever the next noisy look says
+    if (cube && grip > cube.open + 0.02 && d3(ee, cube) < TOL.near) return { pos: ee, grip: 1, phase: 'grasp' };
     const a = approach(ee, cube, cube.y);
-    return { pos: a.pos, grip: a.arrived ? 1 : 0, phase: a.phase };
+    if (a.phase === 'descend' && ee.y > H.hover - 0.02 && cube.unsure > TOL.sure) return { pos: { x: cube.x, y: H.hover, z: cube.z }, grip: cube.open, phase: 'align' }; // look again before going down
+    return { pos: a.pos, grip: a.arrived ? 1 : cube.open, phase: a.phase };
   }
 
   function stepToward(from, to, maxStep) {
@@ -84,29 +93,36 @@
   // Per-episode perception filter, shared with core/teach.js. Cube positions on the table are averaged (exponential moving
   // average) while a cube sits still, and restarted when one jumps (moved, dropped, bumped). The head camera also
   // sees the robot's own hands, whose true position is known from joint state: the mean gap is the camera's
-  // extrinsic bias, which is subtracted from every detection. Averaging removes per-query noise only.
-  const TRACK = { alpha: 0.3, jump: 0.03 }; // EMA weight; jump (m) that restarts the average
+  // extrinsic bias, which is subtracted from every detection, and the scatter around it is its noise. Averaging removes per-query noise only.
+  const TRACK = { alpha: 0.15, jump: 0.03, sigmas: 3.5, hand: 0.08, enough: 6 }; // least weight of a new look (a plain mean until then); the jump that restarts the average: m, or this many times the camera's own scatter;
+  // hand: how close (m) a closed hand must be to have moved the cube; enough: looks after which waiting for more gains little
   function createPerception() {
-    const est = {}, gap = { x: 0, z: 0, n: 0 };
+    const est = {}, gap = { x: 0, z: 0, n: 0, sq: 0 };
+    const scatter = () => (gap.n > 2 ? Math.sqrt(gap.sq / (2 * (gap.n - 1))) : 0); // m per axis
+    const jump = () => Math.max(TRACK.jump, TRACK.sigmas * scatter());
+    // a closed hand moves the cube it holds or has just missed: older looks say nothing about where it is now
+    const handled = (obs, p) => R().ARMS.some((arm) => obs[`state.${arm}_hand`][0] > 0.5 && d3(R().fk(arm, obs[`state.${arm}_arm`]).ee, p) < TRACK.hand);
     const calibrate = (obs) => {
       for (const arm of R().ARMS) {
         const seen = obs['detection.hands'] && obs['detection.hands'][arm];
         if (!seen) continue;
         const ee = R().fk(arm, obs[`state.${arm}_arm`]).ee;
+        const dx = seen.x - ee.x - gap.x, dz = seen.z - ee.z - gap.z;
         gap.n += 1;
-        gap.x += (seen.x - ee.x - gap.x) / gap.n; // running mean
-        gap.z += (seen.z - ee.z - gap.z) / gap.n;
+        gap.x += dx / gap.n; // running mean
+        gap.z += dz / gap.n;
+        gap.sq += (dx * dx + dz * dz) * (1 - 1 / gap.n); // squared scatter around it, x and z together
       }
     };
-    const smooth = (color, p) => {
-      const e = est[color], k = TRACK.alpha, still = e && dxz(e, p) < TRACK.jump && Math.abs(e.y - p.y) < TRACK.jump;
-      return (est[color] = still ? { x: e.x + k * (p.x - e.x), y: e.y + k * (p.y - e.y), z: e.z + k * (p.z - e.z) } : { ...p });
+    const smooth = (color, p, fresh) => {
+      const e = est[color], n = e ? e.n + 1 : 1, k = Math.max(1 / n, TRACK.alpha), still = e && !fresh && dxz(e, p) < jump() && Math.abs(e.y - p.y) < jump();
+      return (est[color] = still ? { x: e.x + k * (p.x - e.x), y: e.y + k * (p.y - e.y), z: e.z + k * (p.z - e.z), n } : { ...p, n: 1 });
     };
-    const unbias = (p) => ({ x: p.x - gap.x, y: p.y, z: p.z - gap.z });
+    const unbias = (p) => ({ x: p.x - gap.x, y: p.y, z: p.z - gap.z, ...(p.n ? { unsure: p.n < TRACK.enough ? scatter() / Math.sqrt(p.n) : 0 } : {}) });
     return (obs) => {
       calibrate(obs);
       const { cubes, bins } = readPerception(obs), out = { cubes: {}, bins: {} };
-      for (const [c, p] of Object.entries(cubes)) out.cubes[c] = unbias(smooth(c, p));
+      for (const [c, p] of Object.entries(cubes)) out.cubes[c] = unbias(smooth(c, p, handled(obs, p)));
       for (const [c, p] of Object.entries(bins)) out.bins[c] = unbias(p);
       return out;
     };
@@ -140,11 +156,14 @@
       const home = rb.fk(arm, rb.homeQ(arm)).ee;
       let cmd = { pos: home, grip: 0 };
       if (task && task.arm === arm) {
-        cmd = expert(ee, im.grip[arm], im.held[arm], im.cubes[task.color], bins[task.color]);
+        cmd = expert(ee, im.grip[arm], im.held[arm], rb.reachGoal(arm, ee, im.cubes[task.color], Object.values(im.cubes).filter(Boolean)), bins[task.color]);
         phase = cmd.phase;
       }
-      const goal = rb.ik(arm, stepToward(ee, cmd.pos, CART_SPEED * dt)).q;
-      rb.servoArm(im, arm, goal, cmd.grip, dt); // same servo as the plant
+      const top = CAREFUL.includes(phase) ? SPEED.careful : SPEED.travel;
+      const speed = Math.min(top, Math.max(SPEED.creep, SPEED.ease * d3(ee, cmd.pos)));
+      const goal = rb.ik(arm, stepToward(ee, cmd.pos, speed * dt)).q;
+      const grip = rb.toward(im.grip[arm], cmd.grip, GRIP_SPEED * dt);
+      rb.servoArm(im, arm, goal, grip, dt); // same servo as the plant
       updateImaginedHold(im, arm, task, bins);
     }
     return phase;
@@ -184,10 +203,15 @@
   }
 
   // "System 1": flow-matching style Euler integration noise -> reference over DENOISE_STEPS.
-  function denoise(ref, rnd, residual) {
+  const DRIFT = 0.9; // share of the model error carried to the next waypoint
+  function denoise(ref, rnd, residual, error) {
     const dims = R().activeDims();
     const armDims = new Set(dims.filter((i) => i < R().LAYOUT.left_hand[0]));
-    const goal = ref.map((row) => row.map((v, i) => (armDims.has(i) ? v + rnd.gauss() * residual : v)));
+    const goal = ref.map((row) => row.map((v, i) => {
+      if (!armDims.has(i)) return v;
+      error[i] = DRIFT * (error[i] || 0) + Math.sqrt(1 - DRIFT * DRIFT) * rnd.gauss() * residual;
+      return v + error[i];
+    }));
     let x = ref.map((row) => row.map((_, i) => (dims.includes(i) ? rnd.gauss() * NOISE_STD : 0)));
     const trace = [x];
     for (let k = 0; k < DENOISE_STEPS; k++) {
@@ -208,7 +232,7 @@
   // theta: optional post-trained parameters { w, b: {color: bias} }; null = base checkpoint.
   function createPolicy({ seed = 0, residual = 0.004, theta = null } = {}) {
     const rnd = CR.world.rng(seed);
-    const planCache = new Map();
+    const planCache = new Map(), error = [];
     const mem = { latched: null, ref: null }; // per-episode policy memory (one policy per episode)
     const perceive = createPerception();
     function getAction(obs) {
@@ -231,7 +255,7 @@
         if (h === 0) phase = p;
         ref.push(R().toAction43(im.q, im.grip));
       }
-      const { action, trace } = denoise(ref, rnd, residual);
+      const { action, trace } = denoise(ref, rnd, residual, error);
       const latencyMs = (globalThis.performance || Date).now() - t0;
       return { action, ...splitByPart(action), meta: { plan, task, phase, trace, latencyMs } };
     }

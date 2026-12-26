@@ -31,7 +31,7 @@ at the robot's rate, then re-query).
 | `G1InspireAdapter.apply_action` | `env.step(row)` | expert.py:318 |
 | `G1InspireAdapter.read_cameras` | `env.scene.sensors["camera"]`, 256x256 rgb | expert.py:71-73,98-104 |
 | `GrootN16Policy` | `isaac/groot/policy_client.PolicyClient.get_action` | policy_client.py:131-134 |
-| 42-D rot6d `SLICES`, `pack42` (model space) | `isaac/groot/validate_dataset.py` | validate_dataset.py:18-42 |
+| 42-D rot6d `STATE_SLICES`, 8-value `ACTION_SLICES`, `pack42` (model space) | `isaac/groot/validate_dataset.py` | validate_dataset.py:18-42 |
 | `cube_sort` layout | `isaac/sim/layouts.json` (read directly) | scene.py:12-34 |
 | `cube_sort` success predicate | `expert.py` `correct()` sort branch | expert.py:130 |
 | camera/instruction constants | `policy_client.py` / `expert.py` | policy_client.py:44-46 |

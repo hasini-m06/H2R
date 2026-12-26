@@ -28,7 +28,7 @@ class Recorder:
         self.root = Path(root)
         self.root.mkdir(parents=True, exist_ok=True)
         self.tmp = Path(tempfile.mkdtemp(prefix=".tmp-", dir=self.root))
-        self.procs, self.frames = [], 0
+        self.procs, self.frames, self.paths = [], 0, {}  # paths: env -> finished video
 
     def add(self, frames_batch):
         if not self.procs:
@@ -46,7 +46,8 @@ class Recorder:
                 pass
         self.frames += 1
 
-    def finish(self, results):
+    def finish(self, results, note=None):
+        """note: an extra label line under the usual two."""
         assert self.frames and len(results) == len(self.procs), "need frames, and one result per env"
         for proc in self.procs:
             try:
@@ -59,8 +60,9 @@ class Recorder:
             dest = self.root / r["task"] / ("success" if r["success"] else "failure") / f"seed_{r['seed']:04d}.mp4"
             colours = "  ".join(f"{c}:{'ok' if ok else 'MISS'}" for c, ok in r["per_cube"].items())
             text.write_text(f"seed {r['seed']}  {r['task']}  {r['cubes_correct']}/{len(r['per_cube'])} cubes  "
-                            f"{'SUCCESS' if r['success'] else 'FAILURE'}\n{colours}")
+                            f"{'SUCCESS' if r['success'] else 'FAILURE'}\n{colours}" + (f"\n{note}" if note else ""))
             pad, font = max(34, self.height // 12), max(11, self.height // 36)
+            pad = pad * 3 // 2 if note else pad
             label = (f"pad=iw:ih+{pad}:0:0:black,drawtext=font=monospace:textfile={text.name}:expansion=none:"
                      f"fontsize={font}:fontcolor=white:x=4:y=h-{pad - 4}")
             # cwd=tmp keeps the textfile path free of characters that need filtergraph escaping
@@ -71,6 +73,7 @@ class Recorder:
                 continue
             dest.parent.mkdir(parents=True, exist_ok=True)
             os.replace(mp4, dest)
+            self.paths[e] = dest
             raw.unlink()
             text.unlink()
             rows.append({**{k: r[k] for k in ("seed", "task", "success", "cubes_correct")}, **r["per_cube"],

@@ -43,6 +43,34 @@ if [ -z "${CUDA_HOME:-}" ] && [ -x "$(dirname "$PY")/nvcc" ]; then
   export CUDA_HOME="$(dirname "$(dirname "$PY")")"
 fi
 
+# Sidecar for run records (sim/run_record.py): which weights answer on PORT. $$ survives the exec below. Not written
+# when the port is taken, so a second server cannot put its hash on the first one's runs; failing never stops serving.
+SIDE="${CODERED_SERVERS:-$HERE/outputs/servers}/${PORT:-5555}.json"
+if (exec 3<>"/dev/tcp/127.0.0.1/${PORT:-5555}") 2>/dev/null; then
+  echo "serve.sh: port ${PORT:-5555} is already in use" >&2
+else
+  rm -f "$SIDE"
+  "$PY" - "$CKPT" "$SIDE" "${PORT:-5555}" "$$" <<'PY' || echo "serve.sh: checkpoint hash not recorded" >&2
+import hashlib, json, os, sys
+from pathlib import Path
+ckpt, side, port, pid = Path(sys.argv[1]), Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
+def sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for part in iter(lambda: f.read(1 << 20), b""):
+            h.update(part)
+    return h.hexdigest()
+weights = sorted(ckpt.glob("*.safetensors"))  # not optimizer.pt, config or the shard index
+assert weights, f"no *.safetensors in {ckpt}"
+# one file: its own hash; shards: the hash of their `sha256sum` listing
+digest = sha(weights[0]) if len(weights) == 1 else hashlib.sha256("".join(f"{sha(w)}  {w.name}\n" for w in weights).encode()).hexdigest()
+side.parent.mkdir(parents=True, exist_ok=True)
+part = side.with_suffix(".part")
+part.write_text(json.dumps({"port": port, "checkpoint": "/".join(ckpt.parts[-2:]), "sha256": digest, "pid": pid}))
+os.replace(part, side)
+PY
+fi
+
 echo "serving $CKPT"
 # never `uv run` here: it would sync Isaac-GR00T/.venv
 exec "$PY" "$GROOT_REPO/gr00t/eval/run_gr00t_server.py" \

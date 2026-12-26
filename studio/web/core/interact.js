@@ -1,5 +1,6 @@
 // Live disturbances a judge can apply mid-episode (bump the grasp, throw a sorted cube back, drag a cube).
 // Pure state edits on an episode: the policy re-observes and recovers on its own. Seeded, so replays match.
+// score() counts what the robot did, keeping the judge's disturbances out of it.
 (function () {
   const CR = (globalThis.CR = globalThis.CR || {});
   const W = () => CR.world;
@@ -75,6 +76,49 @@
   }
   const failed = (ep) => ep.done && !ep.success;
 
+  // Teleport one free cube (unsorted ones first) to a seeded free spot: the "move a cube" button.
+  function nudgeCube(ep) {
+    if (failed(ep)) return false;
+    const free = ep.world.cubes.filter((c) => !c.heldBy), open = free.filter((c) => !W().cubeInBin(ep.world, c));
+    const pool = open.length ? open : free;
+    if (!pool.length) return false;
+    const r = nextRng(ep), cube = pool[Math.floor(r.next() * pool.length)], spot = freeSpot(ep, cube, r);
+    return !!spot && moveCube(ep, cube.color, spot) && dropCube(ep, cube.color);
+  }
+
+  // Robot-only counts for the live scoreboard. Call after every step: a miss has no colour, so it is charged to the
+  // cube the policy is after right then. After a judge disturbance, a drop is not the robot's until it grasps that
+  // cube again, and its next attempt is not a retry. A cube resting in another bin is "wrong bin", not a drop.
+  function score(ep) {
+    const t = ep.tally || (ep.tally = { read: 0, drops: 0, retries: 0, cube: {} });
+    const of = (color) => t.cube[color] || (t.cube[color] = { tries: 0, judged: false, last: null });
+    const wrongBin = (cube) => ep.world.bins.some((b) => b.color !== cube.color && W().cubeInBin(ep.world, { ...cube, color: b.color }));
+    const find = (color) => ep.world.cubes.find((c) => c.color === color);
+    for (; t.read < ep.events.length; t.read++) {
+      const e = ep.events[t.read];
+      const color = e.type === 'miss' ? ep.lastCall?.meta.task?.color : e.color;
+      if (!color) continue;
+      const c = of(color);
+      if (e.type === 'disturbance') Object.assign(c, { judged: true, fresh: true, last: null });
+      else if (e.type === 'grasp' || e.type === 'miss') {
+        if (c.tries++ && !c.fresh) t.retries++;
+        Object.assign(c, { judged: false, fresh: false, last: e.type === 'miss' ? 'missed grip' : null });
+      } else if (e.type === 'release' || e.type === 'slip') c.judged = false;
+      else if (e.type === 'place') c.last = null;
+      else if (e.type === 'drop' && !c.judged && !wrongBin(find(color))) {
+        t.drops++;
+        c.last = 'dropped';
+      }
+    }
+    const cubes = ep.plan.map((color) => {
+      const cube = find(color), sorted = W().cubeInBin(ep.world, cube);
+      // labels (CR.runRecord.LABELS) describe a finished episode only
+      const label = !ep.done || sorted ? null : wrongBin(cube) && !of(color).judged ? 'wrong bin' : of(color).last || 'unfinished';
+      return { color, sorted, label, byJudge: sorted && of(color).judged };
+    });
+    return { cubes, sorted: cubes.filter((c) => c.sorted).length, total: cubes.length, drops: t.drops, retries: t.retries, falls: null, time: ep.world.t };
+  }
+
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const MAX_DRAG_SPEED = 0.4; // m/s
   const capSpeed = (v) => { const m = Math.hypot(...v); return m > MAX_DRAG_SPEED ? v.map((c) => (c * MAX_DRAG_SPEED) / m) : v; };
@@ -105,6 +149,6 @@
     return true;
   }
 
-  CR.interact = { bumpGrasp, throwBack, moveCube, dropCube };
+  CR.interact = { bumpGrasp, throwBack, moveCube, dropCube, nudgeCube, score };
   if (typeof module !== 'undefined') module.exports = CR;
 })();

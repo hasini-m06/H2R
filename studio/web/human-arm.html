@@ -38,7 +38,7 @@
 <main>
   <div class="kicker">H2R-Sort · full-body mocap → live robot arm control · physics simulation</div>
   <h1>Human arm</h1>
-  <div class="notice"><b>REAL TRACKING, SIMULATED ROBOT.</b> Your shoulders, elbows and wrists are tracked from the webcam by Google MediaPipe Pose, and your pinch by Hand Landmarker (both on this CPU). The directions of your upper arm and forearm, measured against your own torso, give the robot's hand target and elbow, so its arm bends the way yours does; the G1's 7-joint arm follows by inverse kinematics, and the robot, cubes and grasps run in the physics simulation. Your left arm drives the robot's left arm. Depth comes from a single camera and is the least accurate axis.</div>
+  <div class="notice"><b>REAL TRACKING, SIMULATED ROBOT.</b> Your shoulders, elbows and wrists are tracked from the webcam by Google MediaPipe Pose, and your hands and pinch by Hand Landmarker (both on this computer: GPU if it works, otherwise CPU). The directions of your upper arm and forearm, measured against your own torso, give the robot's hand target and elbow, so its arm bends the way yours does; the G1's 7-joint arm follows by inverse kinematics. In free space its wrist and fingers copy yours as far as its joints allow; near the table or a cube they go back to the grasping posture. The robot, cubes and grasps run in the physics simulation. Your left arm drives the robot's left arm. Depth comes from a single camera and is the least accurate axis.</div>
   <div class="grid">
     <section class="card">
       <h2>You · webcam (mirrored)</h2>
@@ -47,7 +47,6 @@
         <button id="webcam" class="primary">Use webcam</button>
         <button id="calibrate" disabled>Calibrate (3 s)</button>
         <button id="layout">New layout</button>
-        <label class="mono" title="When enabled here and target preview is enabled in the H2R workspace, this same webcam tracking sends observation-only targets to the H2R software simulation."><input type="checkbox" id="h2r-target"> Send target to H2R simulation</label>
         <select id="mode" class="mono" title="Copy my arms: the robot's upper arms and forearms follow yours. Table control: your hand moves the robot hand over the table like a mouse; the joints are not copied.">
           <option value="mimic" selected>Copy my arms (joints)</option>
           <option value="table">Table control (hand as a mouse)</option>
@@ -71,7 +70,6 @@
         <div class="metric"><label>sorted</label><b id="m-sorted">0 / 3</b></div>
       </div>
       <div id="m-assist" role="status" style="margin-top:10px;font-size:17px;min-height:26px"></div>
-      <div class="mono" style="margin-top:8px"><span id="h2r-status">H2R target bridge off</span> · <a href="h2r.html" style="color:var(--cyan)">open H2R workspace</a></div>
       <div class="mono" id="status" style="margin-top:8px">Start the webcam.</div>
     </section>
   </div>
@@ -86,7 +84,9 @@
 <script src="core/teleop.js"></script>
 <script src="assets/g1/g1-model.js"></script>
 <script src="core/g1.js"></script>
+<script src="core/hand-physics.js"></script>
 <script src="ui/viewer.js"></script>
 <script type="module" src="ui/human-arm.js"></script>
+<script src="ui/nav.js"></script>
 </body>
 </html>

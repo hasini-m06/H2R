@@ -118,6 +118,7 @@
   // ---- live 2D -> 3D: webcam or recording, one frame at a time through core/live3d.js ----
   const LIVE_SIDE = 320, CORNERS = ['far-left', 'far-right', 'near-right', 'near-left'];
   const liveCanvas = document.createElement('canvas');
+  const shot = Object.assign(document.createElement('canvas'), { width: 640 }); // the processed frame again, sharper, for the 3D view
 
   function grab(video) {
     const k = LIVE_SIDE / Math.max(video.videoWidth, video.videoHeight), w = Math.round(video.videoWidth * k), h = Math.round(video.videoHeight * k);
@@ -149,7 +150,7 @@
   function stopLive() {
     release(state.live.video);
     state.live = null;
-    $('liveRow').hidden = $('liveLog').hidden = $('liveVerdict').hidden = true;
+    $('liveRow').hidden = $('liveLog').hidden = $('liveVerdict').hidden = $('reconLive').hidden = true;
   }
 
   async function startCamera() {
@@ -179,17 +180,17 @@
     if (state.live) stopLive();
     state.live = { video, name, hands, tracker: null, out: null, fps: 0, last: -1 };
     showSource({ kind: 'live', name, recon: { ok: false, reason: 'click the four corners' } });
-    $('liveRow').hidden = $('liveLog').hidden = false;
+    $('liveRow').hidden = $('liveLog').hidden = $('reconLive').hidden = false;
     askCorners();
   }
 
   function askCorners(problem = '') {
     const { video } = state.live;
-    Object.assign(state.live, { tracker: null, out: null });
+    Object.assign(state.live, { tracker: null, out: null, final: null, states: [], whole: null });
     if (!video.srcObject) { video.pause(); video.currentTime = 0; }
     state.clicks = [];
     state.cursor = [0.5, 0.5];
-    $('saveRun').disabled = $('repeatRun').disabled = true;
+    $('saveRun').disabled = $('repeatRun').disabled = $('exportTrio').disabled = true;
     $('liveLog').textContent = $('liveVerdict').textContent = '';
     if (views.recon) views.recon.load(null);
     $('calibHint').textContent = `${problem}Enter the size of a flat rectangle on the table, then click its corners as you see them: ${CORNERS.join(', ')}.`;
@@ -218,7 +219,7 @@
     Object.assign(live, { cal, rect, sizes, tracker: CR.live3d.createTracker(cal, sizes), started: performance.now(), times: [] });
     state.clicks = null;
     state.playing = true;
-    if (views.recon) views.recon.loadLive(cal, sizes);
+    if (views.recon) views.recon.loadLive(cal, sizes, liveCanvas.getContext('2d').getImageData(0, 0, liveCanvas.width, liveCanvas.height), shot);
     $('saveRun').disabled = $('repeatRun').disabled = false;
     $('calibHint').textContent = `Tracking. Keep the camera still. Focal length ${cal.focalSource !== 'assumed' ? 'fitted to the sheet and zones' : 'assumed: tilt the camera more to measure it'}.`;
     if (!live.video.srcObject) live.video.play();
@@ -229,20 +230,43 @@
     if (!live) return;
     const { video, tracker } = live;
     if (tracker && !video.srcObject && !video.ended && video.paused === state.playing) state.playing ? video.play() : video.pause();
+    if (tracker && video.ended && !live.whole && live.states.length) finishRecording();
     if (video.currentTime === live.last && live.img) return;
-    const img = grab(video);
+    const img = grab(video), high = Math.round((640 * img.h) / img.w);
+    if (shot.height !== high) shot.height = high;
+    shot.getContext('2d').drawImage(video, 0, 0, shot.width, shot.height);
     live.img = true;
     live.last = video.currentTime;
+    if (live.whole) {
+      live.out = live.whole.findLast((s) => s.t <= video.currentTime + 1e-3) || live.whole[0];
+      if (views.recon) views.recon.setLive(live.out, tracker.calAt(live.out));
+      return showLive(live.out);
+    }
     if (!tracker || !state.playing) return;
     const now = performance.now(), found = live.hands.detectForVideo(video, now);
     const hands = found.landmarks.map((l, i) => ({ landmarks: l.map((p) => [p.x, p.y]), world: found.worldLandmarks[i].map((p) => [p.x, p.y, p.z]) }));
     const t = video.srcObject ? (now - live.started) / 1000 : video.currentTime;
-    live.out = tracker.step(img, hands, t);
+    live.out = live.final = tracker.step(img, hands, t);
+    if (!video.srcObject) live.states.push({ ...live.out, zones: { ...live.out.zones }, events: live.out.events.slice() });
     live.times.push(+t.toFixed(3));
     if (live.prev) live.fps += 0.1 * (1000 / (now - live.prev) - live.fps);
     live.prev = now;
-    if (views.recon) views.recon.setLive(live.out);
+    if (views.recon) views.recon.setLive(live.out, tracker.cal);
     showLive(live.out);
+  }
+
+  // A recording has an end, so every carry can be worked out again with its landing known. Playing it again shows that.
+  function finishRecording() {
+    const live = state.live;
+    live.whole = live.tracker.finish(live.states);
+    $('exportTrio').disabled = live.final.cameraMoved;
+    if (!live.final.cameraMoved) $('calibHint').textContent = 'End of the recording. The whole of it has been worked out again; press Play to see the steadier version, or export it.';
+  }
+
+  function replayRecording() {
+    state.live.video.currentTime = 0;
+    state.live.video.play();
+    state.playing = true;
   }
 
   function showLive(s) {
@@ -263,8 +287,9 @@
     for (const [color, c] of Object.entries(out ? out.cubes : {})) {
       g.strokeStyle = g.fillStyle = CSS[color];
       g.setLineDash(c.stale ? [4, 4] : []);
-      g.strokeRect(c.uv[0] * k - 14, c.uv[1] * k - 14, 28, 28);
-      g.fillText(`${color} ${c.state}`, c.uv[0] * k + 18, c.uv[1] * k + 4);
+      const [u, v] = c.stale ? CR.lift3d.projectPoint(state.live.tracker.calAt(out), c.pos.x, c.pos.z, c.pos.h) : c.uv; // hidden: where it is guessed to be
+      g.strokeRect(u * k - 14, v * k - 14, 28, 28);
+      g.fillText(`${color} ${c.state}${c.stale ? ' (guessed)' : ''}`, u * k + 18, v * k + 4);
     }
     g.setLineDash([]);
     g.fillStyle = CSS.fid;
@@ -281,12 +306,13 @@
   }
 
   function saveRun() {
-    const { name, rect, sizes, tracker, out, times } = state.live, { cal } = tracker, r = (v) => +v.toFixed(4);
-    const cubes = Object.fromEntries(Object.entries(tracker.cubes).map(([color, c]) => [color, { state: c.state, hidden_now: !!c.stale, carried: c.track.map((p) => ({ t: r(p.t), x: r(p.x), z: r(p.z), h: r(p.h), source: p.source, ...(p.sd ? { sd: r(p.sd) } : {}) })) }]));
+    const { name, rect, sizes, tracker, final, whole, times } = state.live, { cal } = tracker, r = (v) => +v.toFixed(4);
+    const path = (color, c) => (whole ? whole.filter((s) => s.cubes[color]?.state === 'carried').map(({ t, cubes: { [color]: q } }) => ({ t: r(t), x: r(q.pos.x), z: r(q.pos.z), h: r(q.pos.h), source: q.pos.source })) : c.track.map((p) => ({ t: r(p.t), x: r(p.x), z: r(p.z), h: r(p.h), source: p.source, ...(p.sd ? { sd: r(p.sd) } : {}) })));
+    const cubes = Object.fromEntries(Object.entries(tracker.cubes).map(([color, c]) => [color, { state: c.state, hidden_now: !!c.stale, carried: path(color, c) }]));
     download('live-2d-3d.json', new Blob([JSON.stringify({
       source: name, frame: 'metres; origin = sheet centre, x right, z toward the camera, h above the table',
-      notes: ['one ordinary camera: carried heights are estimates, often several cm off', 'times missing from a carried path: the cube was hidden', 'events with "inferred": nobody saw that move; it was worked out', 'the x, z of a placement on a zone is the zone centre'],
-      camera_moved: !!(out && out.cameraMoved), seconds: times.length ? [times[0], times.at(-1)] : [], sheet_m: rect, sizes_m: sizes, focal_px: r(cal.intr.f), focal_source: cal.focalSource, zones: tracker.zones, events: tracker.events, cubes,
+      notes: ['one ordinary camera: carried heights are estimates, often several cm off', whole ? 'carried paths were worked out again over the whole recording; source "held": the cube was hidden and its place guessed' : 'times missing from a carried path: the cube was hidden', 'events with "inferred": nobody saw that move; it was worked out', 'the x, z of a placement on a zone is the zone centre'],
+      camera_moved: !!(final && final.cameraMoved), seconds: times.length ? [times[0], times.at(-1)] : [], sheet_m: rect, sizes_m: sizes, focal_px: r(cal.intr.f), focal_source: cal.focalSource, zones: tracker.zones, events: tracker.events, cubes,
     }, null, 1)], { type: 'application/json' }));
   }
 
@@ -294,9 +320,9 @@
   const liveRuns = new Map(); // tracker -> episode: checking a run again replaces it; refused runs are kept, with reasons
 
   function repeatRun() {
-    const { name, tracker, out, times, rect, sizes } = state.live, L = CR.liveEpisode;
-    if (!out) return;
-    const ep = L.build({ name, tracker, cameraMoved: out.cameraMoved, times: times.slice(), rect, sizes });
+    const { name, tracker, final, times, rect, sizes } = state.live, L = CR.liveEpisode;
+    if (!final) return;
+    const ep = L.build({ name, tracker, cameraMoved: final.cameraMoved, times: times.slice(), rect, sizes });
     liveRuns.set(tracker, ep);
     const all = [...liveRuns.values()], ok = all.filter((e) => e.accepted).length, say = [];
     if (!ep.accepted) {
@@ -309,7 +335,6 @@
       if (unsure) say.push('Two zones are almost level sideways, so which bin is left of which is a guess.');
       state.exec = CR.runner.createEpisode(0, H.replayOptions(ep.targets, ep.layout.bins.map(([c]) => c)));
       state.exec.label = 'your run, scripted motion · ';
-      $('robot3d').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     const unseen = ep.gates.perception.placed_unseen;
     if (unseen.length) say.push(`Not seen landing, taken as placed because they vanished over their own zone: ${unseen.join(', ')}.`);
@@ -442,13 +467,30 @@
   function composeFrame() {
     const g = compose.getContext('2d');
     g.fillStyle = '#080b0b';
-    g.fillRect(0, 0, 1280, 480);
+    g.fillRect(0, 0, compose.width, 480);
     const src = $('cv2d'), k = Math.min(1, 480 / src.height); // portrait clips keep their shape
     g.drawImage(src, (640 - src.width * k) / 2, 0, src.width * k, src.height * k);
     if (views.recon) g.drawImage(views.recon.canvas, 640, 0, 640, 480);
     g.fillStyle = '#f2d98b';
     g.font = '13px monospace';
-    g.fillText(`${state.live ? 'REAL VIDEO' : 'SYNTHETIC'} · 2D input → 3D reconstruction (CODE RED H2R-SORT prototype)`, 650, 470);
+    if (!state.trio) return g.fillText(`${state.live ? 'REAL VIDEO' : 'SYNTHETIC'} · 2D input → 3D reconstruction (CODE RED H2R-SORT prototype)`, 650, 470);
+    const say = (text, x, y = 470) => { g.fillStyle = 'rgba(8,11,11,.75)'; g.fillRect(x - 6, y - 15, g.measureText(text).width + 12, 21); g.fillStyle = '#f2d98b'; g.fillText(text, x, y); };
+    if (state.exec && views.robot) g.drawImage(views.robot.canvas, 1280, 48, 640, 384);
+    else say('This run was refused, so the robot does not repeat it.', 1290, 240);
+    say('REAL VIDEO', 10);
+    say('3D RECONSTRUCTION, one camera · faint or dashed = guessed', 650);
+    say('SIMULATED G1 · scripted motion to the same layout, not a copy of the hand', 1290);
+  }
+
+  // Three panels: the recording, its reconstruction, and the simulated G1 repeating the layout. Stops when both are done.
+  function exportTrio() {
+    if (state.recorder || !state.live?.whole) return;
+    repeatRun();
+    compose.width = 1920;
+    record();
+    if (!state.recorder) return void (compose.width = 1280);
+    state.trio = true;
+    replayRecording();
   }
 
   function record() {
@@ -465,6 +507,8 @@
     rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     rec.onstop = () => {
       state.recorder = null;
+      state.trio = false;
+      compose.width = 1280;
       $('record').textContent = 'Record 2D→3D side-by-side (WebM)';
       download(`h2r-2d-to-3d-${name}.webm`, new Blob(chunks, { type: 'video/webm' }));
     };
@@ -505,19 +549,22 @@
     stepExec(dt);
     if (views.robot) views.robot.render();
     if (state.recorder) composeFrame();
+    if (state.trio && state.live.video.ended && (!state.exec || state.exec.done) && state.recorder.state === 'recording') state.recorder.stop();
   }
 
   async function boot() {
     $('clipSel').replaceChildren(...[...Array(N_CLIPS).keys()].map((i) => Object.assign(document.createElement('option'), { value: i, textContent: 'clip_' + String(i).padStart(3, '0') })));
     $('clipSel').onchange = (e) => loadClip(Number(e.target.value));
-    $('play').onclick = () => (state.playing = !state.playing);
+    $('play').onclick = () => { if (state.live?.whole && state.live.video.ended) replayRecording(); else state.playing = !state.playing; };
     $('upload').onchange = (e) => { const file = e.target.files[0]; if (file) onUpload(file); e.target.value = ''; }; // cleared, so the same file can be chosen again
     $('cv2d').onclick = onCanvasClick;
     $('cv2d').onkeydown = onCanvasKey;
     $('liveCam').onclick = startCamera;
     $('recalib').onclick = () => state.live && askCorners();
     $('saveRun').onclick = saveRun;
-    $('repeatRun').onclick = repeatRun;
+    $('repeatRun').onclick = () => { repeatRun(); if (state.exec) $('robot3d').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+    $('exportTrio').onclick = exportTrio;
+    $('overVideo').onchange = (e) => views.recon && views.recon.lookThroughVideo(e.target.checked);
     $('exportRuns').onclick = exportRuns;
     $('processAll').onclick = processAll;
     $('exportDs').onclick = () => download(`h2r-dataset-${$('dsSource').value}.json`, new Blob([JSON.stringify(state.datasets[$('dsSource').value])], { type: 'application/json' }));

@@ -1,0 +1,41 @@
+{
+ "schema": "code-red/run@1",
+ "run_id": "fixture_model_sort_seed20000",
+ "created": "2026-12-25T00:00:00Z",
+ "simulator": "isaac",
+ "fixture": true,
+ "task": "sort",
+ "seed": 20000,
+ "mode": "model",
+ "policy": { "kind": "groot", "name": "GR00T N1.6" },
+ "checkpoint": { "name": "sample-checkpoint", "sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
+ "git": { "sha": "0000000000000000000000000000000000000000", "dirty": false },
+ "args": ["--groot", "127.0.0.1:5555", "--seeds", "20000", "20000"],
+ "layout": {
+  "cubes": [["red", -0.1101, 0.26], ["yellow", 0.0042, 0.223], ["blue", 0.1059, 0.19]],
+  "bins": [["blue", -0.16, 0.37], ["yellow", 0.0, 0.37], ["red", 0.16, 0.37]],
+  "pick_order": ["red", "blue", "yellow"]
+ },
+ "variation": { "light": 1, "table": null, "cube_shade": 1 },
+ "source": { "clip_id": "Front_File_001", "source_seed": 20000, "jittered": false, "held_out": false },
+ "success": false,
+ "cubes": [
+  { "color": "red", "outcome": "sorted", "label": null, "attempts": 2 },
+  { "color": "blue", "outcome": "failed", "label": "wrong bin", "attempts": 1 },
+  { "color": "yellow", "outcome": "failed", "label": "unfinished", "attempts": 0 }
+ ],
+ "attempts": 3,
+ "retries": 1,
+ "drops": 0,
+ "falls": null,
+ "time_s": 42.5,
+ "events": [
+  { "t": 3.1, "type": "miss", "cube": "red" },
+  { "t": 9.4, "type": "grasp", "cube": "red" },
+  { "t": 15.0, "type": "place", "cube": "red" },
+  { "t": 21.2, "type": "grasp", "cube": "blue" },
+  { "t": 27.8, "type": "wrong_bin", "cube": "blue" }
+ ],
+ "video": null,
+ "camera_image": null
+}

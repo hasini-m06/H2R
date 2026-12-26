@@ -1,5 +1,6 @@
-// Read-only access to the few repo files the Results page shows. An allowlist, not the repo root:
-// data/raw holds recordings of people and must never be reachable from a page.
+// Read-only access to the few repo files the Results and Proof pages show. An allowlist, not the repo root:
+// data/raw holds recordings of people and must never be reachable from a page. The clip previews may show
+// people too: they are served from this machine only and never committed.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -10,6 +11,8 @@ const ALLOWED = [
   /^data\/g1\/pipeline\.log$/,
   /^data\/g1\/run1\/eval(\/(control|human)(\/front_[\w.-]+\.json|\/videos(\/[\w.-]+\.mp4)?)?)?$/,
   /^docs\/JOURNEY\.md$/,
+  /^data\/runs(\/[\w.-]+\.(json|mp4|png))?$/, // flat: run records and their media
+  /^data\/processed\/video_task\/previews\/[\w.-]+\.png$/,
   /^framework\/tasks\/cube_sort_knowledge\.json$/,
 ];
 const allowed = (root, file) => ALLOWED.some((re) => re.test(path.relative(root, file).split(path.sep).join('/')));

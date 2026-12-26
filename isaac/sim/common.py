@@ -7,6 +7,7 @@ import isaaclab.envs.mdp as mdp
 import isaaclab.sim as sim_utils
 from isaaclab.assets import ArticulationCfg, AssetBaseCfg, RigidObjectCfg
 from isaaclab.envs import ManagerBasedRLEnv, ManagerBasedRLEnvCfg
+from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
 from isaaclab.managers import ObservationTermCfg as ObsTerm
 from isaaclab.scene import InteractiveSceneCfg
@@ -34,6 +35,12 @@ class ObsCfg:
         joint_pos = ObsTerm(func=mdp.joint_pos)
 
     policy: Policy = Policy()
+
+
+@configclass
+class ResetCfg:
+    """Without this env.reset() leaves the robot, its velocities and targets as the last episode ended."""
+    scene = EventTerm(func=mdp.reset_scene_to_default, mode="reset", params={"reset_joint_targets": True})
 
 
 def box(name, pos, size, colour):
@@ -74,7 +81,7 @@ def make_env(scene_cfg, viewer=None):
         observations: ObsCfg = ObsCfg()
         actions: ActionsCfg = ActionsCfg()
         terminations: EmptyCfg = EmptyCfg()
-        events: EmptyCfg = EmptyCfg()
+        events: ResetCfg = ResetCfg()
         commands = None
         rewards = None
         curriculum = None

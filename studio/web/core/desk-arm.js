@@ -75,6 +75,17 @@
     return [dot(reach, right), dot(reach, up), Math.max(dot(reach, forward), 0)];
   }
 
+  // Index of the hand on the right wrist, or -1.
+  function nearestHand(poseResult, handResult) {
+    const wrist = poseResult.landmarks[0][R_WRIST];
+    let nearest = -1, best = HAND_NEAR ** 2;
+    (handResult?.landmarks ?? []).forEach((h, i) => {
+      const d = (h[0].x - wrist.x) ** 2 + (h[0].y - wrist.y) ** 2;
+      if (d < best) [nearest, best] = [i, d];
+    });
+    return nearest;
+  }
+
   // Un-mirrored frames only, otherwise left and right swap.
   function observe(poseResult, handResult) {
     const world = poseResult?.worldLandmarks?.[0], image = poseResult?.landmarks?.[0];
@@ -86,12 +97,7 @@
     }
     const seen = { point, joints: [R_SHOULDER, R_ELBOW, R_WRIST].map((i) => ({ x: image[i].x, y: image[i].y })) };
     // Use the hand nearest the right wrist, so the left hand cannot steer the gripper.
-    let nearest = -1, best = HAND_NEAR ** 2;
-    (handResult?.landmarks ?? []).forEach((h, i) => {
-      const d = (h[0].x - wrist.x) ** 2 + (h[0].y - wrist.y) ** 2;
-      if (d < best) [nearest, best] = [i, d];
-    });
-    const hand = handResult?.worldLandmarks?.[nearest];
+    const hand = handResult?.worldLandmarks?.[nearestHand(poseResult, handResult)];
     if (hand) {
       const pinch = dist(hand[4], hand[8]) / (dist(hand[9], hand[0]) + 1e-9); // thumb-index gap in palm lengths
       if (Number.isFinite(pinch)) seen.pinch = pinch;
@@ -101,7 +107,7 @@
 
   // Median of 3 (drops single bad frames), then One Euro (steady when still, quick when moving).
   // null until 3 readings have arrived, also after tracking was lost for GAP seconds.
-  function createFilter() {
+  function createFilter({ cutoff = MIN_CUTOFF, beta = BETA } = {}) {
     let recent = [], value = null, speed = 0, time = null;
     return (point, seconds) => {
       let dt = time === null ? 1 / 30 : Math.max(seconds - time, 1e-3);
@@ -111,9 +117,9 @@
       if (recent.length < 3) return null;
       const target = point.map((_, i) => recent.map((p) => p[i]).sort((a, b) => a - b)[1]);
       value = value ?? target;
-      const alpha = (cutoff) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+      const alpha = (hz) => 1 / (1 + 1 / (2 * Math.PI * hz * dt));
       speed += alpha(1) * (Math.hypot(...target.map((t, i) => t - value[i])) / dt - speed);
-      const a = alpha(MIN_CUTOFF + BETA * speed);
+      const a = alpha(cutoff + beta * speed);
       value = value.map((v, i) => v + a * (target[i] - v));
       return [...value];
     };
@@ -227,6 +233,6 @@
     return `${body}*${check.toString(16).toUpperCase().padStart(2, '0')}\n`;
   }
 
-  CR.deskArm = { CONFIG, HOME, DEFAULT_PROFILE, STEPS, observe, createFilter, fit, toRobot, grip, createMapper, toPulses, frame };
+  CR.deskArm = { CONFIG, HOME, DEFAULT_PROFILE, STEPS, observe, nearestHand, createFilter, fit, toRobot, grip, createMapper, toPulses, frame };
   if (typeof module !== 'undefined') module.exports = CR;
 })();
