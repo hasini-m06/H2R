@@ -38,6 +38,6 @@ def detect_cubes(frame_bgr, thresholds: dict, min_area: float = 300):
             if min(w,h)/max(w,h) < .55: continue
             m=cv2.moments(contour)
             if m["m00"] == 0: continue
-            detections.append({"colour":colour,"pixel":(m["m10"]/m["m00"],m["m01"]/m["m00"]),"area":area,"confidence":min(1.0,area/(w*h))})
+            detections.append({"colour":colour,"pixel":(m["m10"]/m["m00"],m["m01"]/m["m00"]),"area":area,"confidence":min(1.0,area/(w*h)),"contour":contour})
             detections[-1]["bbox"]=(int(x),int(y),int(w),int(h))
     return detections

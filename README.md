@@ -31,18 +31,23 @@ The original `studio/Start-CodeRed.bat` still launches CODE RED Studio by itself
 
 See [CODE RED VORTEX × H2R integration map](docs/CODE_RED_H2R_INTEGRATION_MAP.md) for source-to-destination mapping, preserved CODE RED features, runtime boundaries and remaining device validation.
 
-The H2R page displays iPhone connection and H2R1 status, RGB preview, receive FPS, backend decode/vision time, LiDAR depth and confidence payload information, cube detections and confidence, table/workspace and ARKit world points, workspace calibration, the H2R software arm pose, Pi status and safety state. Calibration corners are selected in the oriented preview and mapped back to raw sensor pixels before sending measured table coordinates to the existing API.
+The H2R page displays the existing RGB preview alongside a colorized sensor-depth MJPEG view, cube detections, ARKit world points, and (after separate depth calibration) operator-table XYZ. The 3D table frame uses a fitted depth plane and operator-selected origin/+X/+Y anchors; it is independent of the legacy four-point planar homography. Operators can localize bin image regions from depth and request a read-only cube-to-bin preview. Physical robot reachability and execution remain disabled.
 
 ## Sensor and coordinate contract
 
 - H2R1 remains `magic + metadata length + JSON + RGB JPEG + optional depth/confidence payload`.
 - Portrait-shaped phone RGB frames are rotated clockwise into a landscape **display copy** in the backend. Cube detection, depth arrays, intrinsics and world transforms continue to use the original raw sensor orientation. The visible overlay and calibration selections map to and from raw pixels.
-- ARKit world points are visible surface points in session-world metres. They are not cube centres or robot-base coordinates. Table coordinates are produced only after user-supplied workspace calibration.
+- ARKit world points are visible surface points in session-world metres. They are not cube centres or robot-base coordinates. The legacy homography yields planar XY millimetres. A distinct 3D operator table frame yields XYZ metres/mm after depth plane fitting and explicit axis anchors; both are kept separate from ARKit world coordinates and the robot base.
+- Depth display is a server-encoded visualization of current metric depth. It uses a per-frame 5th–95th percentile color range; black pixels indicate invalid or low-confidence depth. The displayed JPEG is not fed back into perception.
+- Cube dimensions are reported only as observed surface extents when the RGB-D support passes minimum coverage checks; they are explicitly not treated as full object dimensions. Occlusion remains unknown.
+- Bin regions and table calibration live in memory for the current phone session, expire after ten minutes, and clear when the phone disconnects or the table frame is recalibrated. Bin position is the median of the operator-selected visible depth region, not a verified safe deposit pose.
 - The iOS project remains the existing `ios/PhoneSensor/PhoneSensor.xcodeproj`. The project was not modified for this integration.
 
 ## Physical safety
 
-Physical actuator execution remains disabled. Pi communication is status-only, the H2R API does not issue servo commands, and CODE RED Studio denies Electron Web Serial access. The original desk-arm simulation remains available. No table, robot-base or servo calibration values were introduced; the acrylic-arm profile remains uncommissioned. H2R sorting remains preview-only.
+Physical actuator execution remains disabled. Pi communication is status-only, the H2R API does not issue servo commands, and CODE RED Studio denies Electron Web Serial access. The original desk-arm simulation remains available. The table-frame calibration is a sensor/world presentation transform only; no robot-base or servo calibration values were introduced. The acrylic-arm profile remains uncommissioned. H2R sorting remains preview-only.
+
+See [H2R RGB-D spatial API](docs/H2R_RGBD_SPATIAL_API.md) for calibration steps, endpoint contracts, confidence gates, lifecycle and known limitations.
 
 ## Tests
 

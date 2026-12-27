@@ -10,6 +10,20 @@ const DEFECTS = { 14: 'LOW_CONFIDENCE', 22: 'OCCLUSION', 27: 'DROP' }; // camera
 const processed = new Map([...CLEAN, ...Object.keys(DEFECTS).map(Number)].map((i) => [i, H.processClip(D.makeClip(i))]));
 const cleanList = CLEAN.map((i) => processed.get(i));
 
+test('H2R LIVE keeps the RGB/status path and adds a separate depth image plus operator calibration controls', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '../web/h2r.html'), 'utf8');
+  const ui = fs.readFileSync(path.join(__dirname, '../web/ui/h2r-live.js'), 'utf8');
+  assert.match(html, /api\/phone\/stream/);
+  assert.match(html, /api\/phone\/depth-stream/);
+  assert.match(html, /spatial-cal-start/);
+  assert.match(html, /bin-save/);
+  assert.match(ui, /\/api\/vision\/table-frame/);
+  assert.match(ui, /\/api\/vision\/bins/);
+  assert.equal((ui.match(/new WebSocket\(/g) || []).length, 1, 'only the existing status WebSocket is used');
+});
+
 test('calibration + lift round-trips a table point through the camera within 1 mm', () => {
   const cam = D.camera(), intr = H.intrinsics(D.IMG.w, D.IMG.h, D.IMG.f);
   const pix = D.FIDUCIALS.map((f) => cam.project({ x: f.x, y: CR.world.TABLE.top, z: f.z }).slice(0, 2));

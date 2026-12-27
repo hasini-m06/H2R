@@ -1,7 +1,7 @@
 from pathlib import Path
 import asyncio, json, time
 from collections import deque
-from threading import Lock
+from threading import Lock, RLock
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,13 +13,18 @@ from h2r.robot.model import UnreachableTarget
 from h2r.sorting.planner import SortPlan
 from h2r.teleop.pipeline import TeleopPipeline, TeleopObservation
 from h2r.vision.pipeline import CubeVision, decode_jpeg
+from h2r.vision.spatial import TableFrame, calibrate_table_frame, colorize_depth_jpeg, localize_rgb_region
 from h2r.phone_protocol import decode_packet, decode_depth_payload
 
 ROOT=Path(__file__).resolve().parents[3]
 app=FastAPI(title='H2R Robotics API',version='0.3.0')
 app.add_middleware(CORSMiddleware,allow_origins=['app://code-red','http://localhost:5173','http://127.0.0.1:5173'],allow_methods=['GET','POST'],allow_headers=['*'])
-safety=SafetyState(); plan=SortPlan(); teleop=TeleopPipeline(); vision=CubeVision(); vision_lock=Lock(); simulation=SimulatedArm(); latest_phone_jpeg=b''; latest_phone_frame_id=0
-latest={'mode':'simulated','hardware_enabled':False,'teleop_enabled':False,'estop':False,'calibration_complete':False,'movement_state':'held','target_mm':None,'commanded_joints_deg':list(simulation.joints),'simulated_end_effector_mm':[150.0,0.0,100.0],'tracking':{'state':'unavailable','confidence':0.0},'camera':{'state':'disconnected'},'cubes':[],'phone':{'connected':False},'agent':{'connected':False,'hardware_commands':False}}
+safety=SafetyState(); plan=SortPlan(); teleop=TeleopPipeline(); vision=CubeVision(); vision_lock=Lock(); simulation=SimulatedArm(); latest_phone_jpeg=b''; latest_phone_depth_jpeg=b''; latest_phone_depth_info={'available':False}; latest_phone_depth_preview_at=0.0; latest_phone_depth_frame_id=0; latest_phone_frame_id=0
+table_frame: TableFrame | None=None
+bin_regions: dict[str,dict]= {}
+spatial_lock=RLock()
+latest_rgbd: dict | None=None
+latest={'mode':'simulated','hardware_enabled':False,'teleop_enabled':False,'estop':False,'calibration_complete':False,'movement_state':'held','target_mm':None,'commanded_joints_deg':list(simulation.joints),'simulated_end_effector_mm':[150.0,0.0,100.0],'tracking':{'state':'unavailable','confidence':0.0},'camera':{'state':'disconnected'},'cubes':[],'bins':[],'phone':{'connected':False},'agent':{'connected':False,'hardware_commands':False}}
 
 class Target(BaseModel):
     x_mm: float=Field(ge=-10000,le=10000); y_mm: float=Field(ge=-10000,le=10000); z_mm: float=Field(ge=-10000,le=10000); timestamp: float
@@ -32,6 +37,17 @@ class Observation(BaseModel):
 class WorkspaceCalibration(BaseModel):
     image_corners: list[tuple[float,float]]
     table_corners_mm: list[tuple[float,float]]
+
+class TableFrameCalibration(BaseModel):
+    table_polygon: list[tuple[float,float]]
+    origin_pixel: tuple[float,float]
+    x_pixel: tuple[float,float]
+    y_pixel: tuple[float,float]
+
+class BinRegion(BaseModel):
+    id: str=Field(min_length=1,max_length=48)
+    colour: str | None=Field(default=None,max_length=24)
+    image_polygon: list[tuple[float,float]]
 
 def publish():
     latest['teleop_enabled']=safety.enabled;latest['estop']=safety.estopped
@@ -93,6 +109,95 @@ def calibrate_workspace(req: WorkspaceCalibration):
     latest['camera']['workspace_image_corners_px']=req.image_corners
     latest['camera']['workspace_table_corners_mm']=req.table_corners_mm
     return {'calibrated':True,'coordinate_units':'mm'}
+
+def _current_rgbd_or_error():
+    if latest_rgbd is None:
+        raise HTTPException(409,'no decoded iPhone RGB-D frame is available')
+    if time.monotonic()-latest_rgbd['received_monotonic']>2.0:
+        raise HTTPException(409,'latest RGB-D frame is stale; wait for a new iPhone frame')
+    metadata=latest_rgbd['metadata']
+    if metadata.get('tracking')!='Normal':
+        raise HTTPException(409,'ARKit tracking is not Normal; calibration and localization are unavailable')
+    if latest_rgbd['depth_m'] is None:
+        raise HTTPException(409,'metric depth is unavailable in the latest frame')
+    if not metadata.get('intrinsics') or not metadata.get('T_world_camera'):
+        raise HTTPException(409,'camera intrinsics or pose are unavailable')
+    return latest_rgbd
+
+def _table_calibration_status(tracking, active_frame='current'):
+    if active_frame=='current':
+        with spatial_lock:
+            active_frame=table_frame
+    if active_frame is None:
+        return {'valid':False,'state':'not_calibrated','frame':'operator_table','units':'m'}
+    return active_frame.as_dict(tracking_normal=tracking=='Normal')
+
+@app.post('/api/vision/table-frame')
+def calibrate_table_frame_route(req: TableFrameCalibration):
+    global table_frame, bin_regions
+    if len(req.table_polygon)<4:
+        raise HTTPException(422,'select at least four points around the visible tabletop')
+    current=_current_rgbd_or_error();metadata=current['metadata']
+    try:
+        candidate=calibrate_table_frame(current['depth_m'],current['depth_confidence'],metadata['intrinsics'],
+            metadata['T_world_camera'],(metadata['height'],metadata['width']),req.table_polygon,
+            req.origin_pixel,req.x_pixel,req.y_pixel,source_timestamp=metadata.get('timestamp'))
+    except (ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(422,str(exc))
+    with spatial_lock:
+        table_frame=candidate
+        bin_regions={};latest['bins']=[]
+    latest['camera']['table_frame']=_table_calibration_status(metadata.get('tracking'),candidate)
+    return {'calibration':latest['camera']['table_frame'],'bins_cleared':True}
+
+@app.delete('/api/vision/table-frame')
+def clear_table_frame():
+    global table_frame, bin_regions
+    with spatial_lock:
+        table_frame=None;bin_regions={};latest['bins']=[]
+    latest['camera']['table_frame']=_table_calibration_status(latest.get('phone',{}).get('tracking'),None)
+    return {'calibration':latest['camera']['table_frame']}
+
+@app.post('/api/vision/bins')
+def calibrate_bin(req: BinRegion):
+    current=_current_rgbd_or_error()
+    with spatial_lock:
+        active_frame=table_frame
+    if active_frame is None or not active_frame.valid(tracking_normal=True):
+        raise HTTPException(409,'valid table-frame calibration is required before bin localization')
+    bin_id=req.id.strip()
+    if not bin_id:
+        raise HTTPException(422,'bin id must not be blank')
+    metadata=current['metadata']
+    try:
+        region=localize_rgb_region(current['depth_m'],current['depth_confidence'],metadata['intrinsics'],
+            metadata['T_world_camera'],(metadata['height'],metadata['width']),req.image_polygon,active_frame)
+    except (ValueError,KeyError,TypeError) as exc:
+        raise HTTPException(422,str(exc))
+    if region.get('table_position_m') is None or region['depth_quality']['valid_samples']<12:
+        raise HTTPException(422,'bin region has insufficient valid table-frame depth')
+    confidence=float(min(table_frame.confidence,region['depth_quality']['coverage']))
+    saved={'id':bin_id,'colour':req.colour.lower().strip() if req.colour and req.colour.strip() else None,
+        'image_polygon':[[float(x),float(y)] for x,y in req.image_polygon],
+        'world_position_m':region['world_position_m'],'table_position_m':region['table_position_m'],
+        'dimensions':region['dimensions'],'confidence':confidence,'depth_quality':region['depth_quality'],
+        'source_timestamp':metadata.get('timestamp'),'frame':'operator_table','units':'m',
+        'calibrated_monotonic':time.monotonic()}
+    with spatial_lock:
+        if table_frame is not active_frame:
+            raise HTTPException(409,'table frame changed while localizing this bin; retry with the current calibration')
+        bin_regions[bin_id]=saved
+        latest['bins']=[dict(item) for item in bin_regions.values()]
+    return {'bin':saved}
+
+@app.delete('/api/vision/bins/{bin_id}')
+def remove_bin(bin_id: str):
+    with spatial_lock:
+        if bin_id not in bin_regions:
+            raise HTTPException(404,'bin calibration was not found')
+        del bin_regions[bin_id]
+        latest['bins']=[dict(item) for item in bin_regions.values()]
+    return {'bins':latest['bins']}
 @app.post('/api/vision/frame')
 async def vision_frame(request: Request):
     content_type=request.headers.get('content-type','')
@@ -128,12 +233,33 @@ async def vision_frame(request: Request):
     return {'width':result.width,'height':result.height,'markers':result.markers,'cubes':result.cubes,'calibrated':result.calibrated}
 @app.post('/api/sorting/preview')
 def preview(req: dict):
-    # Calibration and safety are server-owned. Never trust client-supplied booleans.
-    target=req.get('target',{})
-    camera_calibrated=bool(latest['camera'].get('calibrated',False))
-    robot_calibrated=False  # remains false until measured arm geometry and servo commissioning are saved
-    try: return plan.prepare(target,req.get('destination'),camera_calibrated,robot_calibrated,safety.enabled and not safety.estopped,False)
-    except ValueError as exc: raise HTTPException(409,str(exc))
+    # All poses and readiness are resolved from server-owned, current perception state.
+    target=req.get('target') if isinstance(req.get('target'),dict) else {}
+    cube_id=req.get('cube_id') or target.get('id')
+    destination=req.get('destination_bin_id') or req.get('destination')
+    cube=next((item for item in latest.get('cubes',[]) if item.get('id')==cube_id),None)
+    with spatial_lock:
+        current_bins=list(bin_regions.values())
+        active_frame=table_frame
+    target_bin=next((item for item in current_bins if item.get('id')==str(destination)),None) if destination is not None else None
+    if target_bin is None and destination is not None:
+        wanted=str(destination).lower().replace('-bin','')
+        target_bin=next((item for item in current_bins if item.get('colour')==wanted),None)
+    tracking=latest.get('phone',{}).get('tracking')=='Normal'
+    calibration=_table_calibration_status(latest.get('phone',{}).get('tracking'),active_frame)
+    frame_fresh=latest_rgbd is not None and time.monotonic()-latest_rgbd['received_monotonic']<=2.0
+    if not frame_fresh:
+        calibration['valid']=False;calibration['state']='sensor_frame_stale_or_missing'
+    bin_stale=target_bin is not None and time.monotonic()-target_bin['calibrated_monotonic']>600.0
+    if bin_stale:
+        target_bin=None
+    result=plan.inspect(cube,target_bin,table_calibrated=bool(calibration.get('valid')),
+        frame_fresh=frame_fresh,tracking_normal=tracking,estopped=safety.estopped)
+    if bin_stale:
+        result['rejection_reasons'].insert(0,'Destination bin calibration is stale and must be captured again.')
+    result['calibration']=calibration
+    result['sequence']=['APPROACH','GRASP','LIFT','TRANSFER','RELEASE'] if result['state']=='PREVIEW_ONLY' else []
+    return result
 @app.post('/api/sorting/confirm')
 def confirm():
     raise HTTPException(409,'physical sorting execution is not commissioned; preview only')
@@ -150,7 +276,21 @@ async def phone_stream():
             await asyncio.sleep(.02)
     return StreamingResponse(frames(),media_type='multipart/x-mixed-replace; boundary=frame')
 
-def process_phone_frame(metadata, jpeg, depth_payload):
+@app.get('/api/phone/depth-stream')
+async def phone_depth_stream():
+    async def frames():
+        last_frame_id=0;last_sent_at=0.0
+        while True:
+            frame_id=latest_phone_depth_frame_id
+            frame=latest_phone_depth_jpeg
+            now=time.monotonic()
+            if frame and frame_id!=last_frame_id and now-last_sent_at>=0.2:
+                yield b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '+str(len(frame)).encode()+b'\r\n\r\n'+frame+b'\r\n'
+                last_frame_id=frame_id;last_sent_at=now
+            await asyncio.sleep(.08)
+    return StreamingResponse(frames(),media_type='multipart/x-mixed-replace; boundary=frame')
+
+def process_phone_frame(metadata, jpeg, depth_payload, *, include_depth=False, active_table_frame=None):
     depth_m,depth_confidence=decode_depth_payload(metadata,depth_payload)
     frame=decode_jpeg(jpeg)
     height,width=frame.shape[:2]
@@ -169,15 +309,18 @@ def process_phone_frame(metadata, jpeg, depth_payload):
     intrinsics=metadata.get('intrinsics');transform=metadata.get('T_world_camera')
     use_depth=depth_m is not None and metadata.get('tracking')=='Normal'
     with vision_lock:
+        valid_table=active_table_frame if active_table_frame is not None and active_table_frame.valid(tracking_normal=metadata.get('tracking')=='Normal') else None
         result=vision.process(frame,depth_m=depth_m if use_depth else None,
             depth_confidence=depth_confidence if use_depth else None,
-            intrinsics=intrinsics if use_depth else None,T_world_camera=transform if use_depth else None)
+            intrinsics=intrinsics if use_depth else None,T_world_camera=transform if use_depth else None,
+            table_frame=valid_table,timestamp=metadata.get('timestamp'))
     display_height,display_width=display_frame.shape[:2]
-    return result,use_depth,preview_jpeg,display_width,display_height,orientation
+    output=(result,use_depth,preview_jpeg,display_width,display_height,orientation)
+    return output+(depth_m,depth_confidence) if include_depth else output
 
 @app.websocket('/ws/phone')
 async def phone_socket(ws: WebSocket):
-    global latest_phone_jpeg,latest_phone_frame_id
+    global latest_phone_jpeg,latest_phone_depth_jpeg,latest_phone_depth_info,latest_phone_depth_preview_at,latest_phone_depth_frame_id,latest_phone_frame_id,latest_rgbd,table_frame,bin_regions
     await ws.accept()
     if latest['phone'].get('connected'):
         await ws.send_text(json.dumps({'type':'error','message':'an iPhone sensor is already connected'}))
@@ -189,7 +332,7 @@ async def phone_socket(ws: WebSocket):
     frame_ready=asyncio.Event()
 
     async def process_latest_frame():
-        global latest_phone_jpeg,latest_phone_frame_id
+        global latest_phone_jpeg,latest_phone_depth_jpeg,latest_phone_depth_info,latest_phone_depth_preview_at,latest_phone_depth_frame_id,latest_phone_frame_id,latest_rgbd
         nonlocal pending_frame
         while True:
             await frame_ready.wait()
@@ -201,21 +344,52 @@ async def phone_socket(ws: WebSocket):
             try:
                 metadata,jpeg,depth_payload=frame_data
                 process_started=time.perf_counter()
-                result,use_depth,preview_jpeg,display_width,display_height,orientation=await asyncio.to_thread(process_phone_frame,metadata,jpeg,depth_payload)
+                with spatial_lock:
+                    active_table_frame=table_frame
+                processed=await asyncio.to_thread(process_phone_frame,metadata,jpeg,depth_payload,
+                    include_depth=True,active_table_frame=active_table_frame)
+                result,use_depth,preview_jpeg,display_width,display_height,orientation,depth_m,depth_confidence=processed
                 process_ms=(time.perf_counter()-process_started)*1000
-                # If a newer frame arrived during processing, discard this result and
-                # immediately process the newest frame instead of publishing stale detections.
-                if pending_frame is not None:
-                    continue
+                # Publish this completed sensor frame even if another frame arrived
+                # while it was being processed. The pending slot already contains
+                # only the newest frame; dropping every completed frame under load
+                # can starve the RGB MJPEG stream entirely.
                 latest_phone_jpeg=preview_jpeg
+                if depth_m is not None:
+                    now=time.monotonic()
+                    if now-latest_phone_depth_preview_at>=0.2:
+                        depth_preview,depth_info=await asyncio.to_thread(colorize_depth_jpeg,depth_m,depth_confidence)
+                        with spatial_lock:
+                            if table_frame is not active_table_frame:
+                                continue
+                        latest_phone_depth_jpeg=depth_preview or b''
+                        latest_phone_depth_info=depth_info
+                        latest_phone_depth_preview_at=now
+                        latest_phone_depth_frame_id+=1
+                else:
+                    latest_phone_depth_jpeg=b''
+                    latest_phone_depth_info={'available':False,'valid_pixels':0,'range_m':None,'confidence_counts':None}
                 latest_phone_frame_id+=1
                 latest['camera']={'state':'connected','width':result.width,'height':result.height,
                     'display_width':display_width,'display_height':display_height,'display_orientation':orientation,
-                    'calibrated':result.calibrated,'source':'iPhone ARKit'}
+                    'calibrated':result.calibrated,'source':'iPhone ARKit',
+                    'table_frame':_table_calibration_status(metadata.get('tracking'),active_table_frame)}
                 latest['cubes']=result.cubes
+                now=time.monotonic()
+                with spatial_lock:
+                    if table_frame is not active_table_frame:
+                        continue
+                    current_bins=list(bin_regions.values())
+                latest['bins']=[dict(item) for item in current_bins
+                    if active_table_frame is not None and active_table_frame.valid(tracking_normal=metadata.get('tracking')=='Normal',now=now)
+                    and now-item['calibrated_monotonic']<=600.0]
+                latest_rgbd={'metadata':metadata,'depth_m':depth_m,'depth_confidence':depth_confidence,
+                    'received_monotonic':now,'frame_id':latest_phone_frame_id}
                 phone_state=latest['phone']
                 if phone_state.get('connected'):
                     phone_state['depth_used']=use_depth
+                    phone_state['depth_preview']=latest_phone_depth_info
+                    phone_state['depth_preview_frame_id']=latest_phone_depth_frame_id
                     phone_state['vision_processing_ms']=round(process_ms,2)
                     phone_state['frame_id']=latest_phone_frame_id
             except Exception as exc:
@@ -239,7 +413,8 @@ async def phone_socket(ws: WebSocket):
                     'rgb_width':metadata.get('width'),'rgb_height':metadata.get('height'),
                     'depth_available':metadata.get('depth_available',False),'depth_used':False,
                     'depth_width':metadata.get('depth_width',0),'depth_height':metadata.get('depth_height',0),
-                    'confidence_length':metadata.get('confidence_length',0),'depth_bytes':len(depth_payload)}
+                    'confidence_length':metadata.get('confidence_length',0),'depth_bytes':len(depth_payload),
+                    'received_monotonic':arrival}
                 pending_frame=(metadata,jpeg,depth_payload)
                 frame_ready.set()
             except (ValueError,KeyError,TypeError) as exc:
@@ -249,7 +424,18 @@ async def phone_socket(ws: WebSocket):
         frame_task.cancel()
         latest['phone']={'connected':False}
         latest_phone_jpeg=b''
+        latest_phone_depth_jpeg=b''
+        latest_phone_depth_info={'available':False}
+        latest_phone_depth_preview_at=0.0
+        latest_phone_depth_frame_id=0
         latest_phone_frame_id+=1
+        latest_rgbd=None
+        with spatial_lock:
+            table_frame=None
+            bin_regions={}
+        latest['cubes']=[]
+        latest['bins']=[]
+        latest['camera']={'state':'disconnected','table_frame':_table_calibration_status(None)}
 @app.websocket('/ws/agent')
 async def agent_socket(ws: WebSocket):
     await ws.accept();latest['agent']={'connected':True,'hardware_commands':False,'mode':'simulated'}

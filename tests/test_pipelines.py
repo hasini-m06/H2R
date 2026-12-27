@@ -103,6 +103,83 @@ def test_cube_depth_localization_uses_confident_aligned_depth():
     assert CubeVision(min_area=200).process(frame,depth_m=depth,depth_confidence=confidence,
         intrinsics=(100.,100.,80.,60.),T_world_camera=np.eye(4)).cubes[0]['world_surface_m'] is None
 
+def test_cube_region_uses_actual_depth_and_keeps_dimension_claim_conservative():
+    import cv2
+    from h2r.vision.spatial import TableFrame
+    from h2r.vision.pipeline import CubeVision
+    frame=np.zeros((120,160,3),dtype=np.uint8);cv2.rectangle(frame,(55,35),(105,85),(0,0,255),-1)
+    depth=np.ones((120,160),dtype=np.float32);confidence=np.full((120,160),2,dtype=np.uint8)
+    table=TableFrame(np.array([0.,0.,-1.]),np.eye(3),np.array([0.,0.,1.]),.001,.95,.9,500,1.,time.monotonic())
+    cube=CubeVision(min_area=200).process(frame,depth_m=depth,depth_confidence=confidence,
+        intrinsics=(120.,120.,80.,60.),T_world_camera=np.eye(4),table_frame=table,timestamp=4.25).cubes[0]
+    assert cube['timestamp']==4.25
+    assert cube['world_surface_m'] is not None and cube['table_position_m'] is not None
+    assert cube['table_position_mm']['z']==pytest.approx(0.,abs=1.)
+    assert cube['depth_quality']['valid_samples']>100
+    assert cube['visibility']['state']=='visible' and cube['visibility']['occlusion']=='unknown'
+    assert cube['dimensions']['status']=='unavailable'  # flat visible surface does not prove a full cube size
+
+def test_table_frame_and_bin_preview_routes_are_non_actuating_and_fail_closed():
+    import copy
+    from fastapi.testclient import TestClient
+    from h2r.api import app as api
+    from h2r.vision.spatial import calibrate_table_frame
+    from h2r.vision.spatial import TableFrame
+    h,w=120,160;fx=fy=120.;cx=w/2;cy=h/2
+    yy,xx=np.mgrid[:h,:w]
+    normal=np.array([0.2,0.,0.979795897]);normal/=np.linalg.norm(normal)
+    rays=np.stack(((xx+.5-cx)/fx,-(yy+.5-cy)/fy,-np.ones_like(xx)),axis=-1)
+    depth=((-normal[2])/(rays@normal)).astype(np.float32)
+    confidence=np.full((h,w),2,dtype=np.uint8)
+    meta={'width':w,'height':h,'intrinsics':[fx,fy,cx,cy],'T_world_camera':np.eye(4).tolist(),
+          'timestamp':8.0,'tracking':'Normal'}
+    old_rgbd=api.latest_rgbd;old_table=api.table_frame;old_bins=copy.deepcopy(api.bin_regions)
+    old_latest=copy.deepcopy(api.latest)
+    try:
+        api.latest_rgbd={'metadata':meta,'depth_m':depth,'depth_confidence':confidence,'received_monotonic':time.monotonic()}
+        api.table_frame=None;api.bin_regions={};api.latest['bins']=[]
+        client=TestClient(api.app)
+        table_result=client.post('/api/vision/table-frame',json={
+            'table_polygon':[[12,12],[148,12],[148,108],[12,108]],
+            'origin_pixel':[55,70],'x_pixel':[125,70],'y_pixel':[55,25]})
+        assert table_result.status_code==200, table_result.text
+        assert table_result.json()['calibration']['valid']
+        bin_result=client.post('/api/vision/bins',json={'id':'operator-bin-1','colour':'red',
+            'image_polygon':[[40,35],[95,35],[95,90],[40,90]]})
+        assert bin_result.status_code==200, bin_result.text
+        api.latest['phone']={'connected':True,'tracking':'Normal'}
+        api.latest['cubes']=[{'id':'cube-1','colour':'red','confidence':.95,
+            'table_position_m':{'x':.1,'y':.1,'z':.02}}]
+        preview=client.post('/api/sorting/preview',json={'cube_id':'cube-1','destination_bin_id':'operator-bin-1'})
+        assert preview.status_code==200
+        data=preview.json()
+        assert data['state']=='PREVIEW_ONLY' and data['distance_m'] is not None
+        assert data['actuation_enabled'] is False and data['ready_for_execution'] is False
+        assert any('reachability is unavailable' in reason for reason in data['rejection_reasons'])
+        api.latest_rgbd['received_monotonic']=time.monotonic()-3
+        stale=client.post('/api/sorting/preview',json={'cube_id':'cube-1','destination_bin_id':'operator-bin-1'}).json()
+        assert stale['state']=='INCOMPLETE' and stale['start_table_m'] is None and stale['target_table_m'] is None
+        assert any('older than 2 seconds' in reason for reason in stale['rejection_reasons'])
+        assert client.post('/api/sorting/confirm').status_code==409
+        assert client.delete('/api/vision/table-frame').status_code==200
+        assert api.table_frame is None and not api.bin_regions
+    finally:
+        api.latest_rgbd=old_rgbd;api.table_frame=old_table;api.bin_regions=old_bins
+        api.latest.clear();api.latest.update(old_latest)
+
+def test_spatial_calibration_route_rejects_missing_or_stale_sensor_frame():
+    from fastapi.testclient import TestClient
+    from h2r.api import app as api
+    old=api.latest_rgbd
+    try:
+        api.latest_rgbd=None
+        client=TestClient(api.app)
+        response=client.post('/api/vision/table-frame',json={'table_polygon':[[0,0],[10,0],[10,10],[0,10]],
+            'origin_pixel':[1,1],'x_pixel':[8,1],'y_pixel':[1,8]})
+        assert response.status_code==409 and 'no decoded' in response.json()['detail']
+    finally:
+        api.latest_rgbd=old
+
 def test_phone_packet_rejects_invalid_metadata():
     import struct
     bad_json=b'H2R1'+struct.pack('!I',1)+b'{' + b'x'
@@ -164,6 +241,27 @@ def test_phone_mjpeg_stream_emits_only_new_frames():
             await iterator.aclose()
             api.latest_phone_jpeg,api.latest_phone_frame_id=old_jpeg,old_id
 
+    asyncio.run(exercise())
+
+def test_depth_mjpeg_stream_emits_actual_preview_only_for_new_sensor_frames():
+    import asyncio
+    from h2r.api import app as api
+
+    async def exercise():
+        old_jpeg,old_depth,old_id,old_depth_id=api.latest_phone_jpeg,api.latest_phone_depth_jpeg,api.latest_phone_frame_id,api.latest_phone_depth_frame_id
+        api.latest_phone_depth_jpeg=b'actual-depth-preview';api.latest_phone_depth_frame_id=old_depth_id+1
+        response=await api.phone_depth_stream();iterator=response.body_iterator
+        try:
+            first=await asyncio.wait_for(anext(iterator),timeout=1)
+            assert b'actual-depth-preview' in first and b'image/jpeg' in first
+            waiting=asyncio.create_task(anext(iterator));await asyncio.sleep(.1)
+            assert not waiting.done()
+            api.latest_phone_depth_jpeg=b'next-actual-depth';api.latest_phone_depth_frame_id+=1
+            second=await asyncio.wait_for(waiting,timeout=1)
+            assert b'next-actual-depth' in second
+        finally:
+            await iterator.aclose()
+            api.latest_phone_jpeg,api.latest_phone_depth_jpeg,api.latest_phone_frame_id,api.latest_phone_depth_frame_id=old_jpeg,old_depth,old_id,old_depth_id
     asyncio.run(exercise())
 
 def test_portrait_phone_rgb_preview_is_rotated_landscape_without_rotating_depth_coordinates():

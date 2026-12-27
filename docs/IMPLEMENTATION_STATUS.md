@@ -18,15 +18,22 @@ Browser camera frames are JPEG-encoded and sent to `POST /api/vision/frame`. The
 - JPEG bytes (`rgb_length`).
 - Optional depth payload (`depth_length`): row-major little-endian Float32 metres (`depth_values_length`) followed by an optional row-major UInt8 confidence plane (`confidence_length`). Confidence is optional and must match depth dimensions when present.
 
-With valid depth and ARKit tracking state `Normal`, H2R samples a small confidence-filtered patch around each RGB cube centroid, scales the pixel to depth-map resolution, back-projects using RGB intrinsics, converts optical axes to ARKit camera axes, then applies row-major `T_world_camera`. It reports `world_surface_m`: the visible surface point in ARKit world metres, not an inferred cube centre or robot-base coordinate. No cube height or robot-base transform is assumed.
+With valid depth and ARKit tracking state `Normal`, H2R samples the detected RGB contour at depth-map resolution, filters invalid/low-confidence samples, back-projects using RGB intrinsics, converts optical axes to ARKit camera axes, then applies row-major `T_world_camera`. `world_surface_m` remains the centre-pixel visible surface point in ARKit world metres. `world_region_m` is the median observed contour surface point. Neither is an inferred object centre or robot-base coordinate. The pipeline also returns observed depth coverage, an explicit visibility state (`visible`, `partial_depth`, or `depth_unavailable`), `occlusion: unknown`, and dimensions as unavailable unless the 3D sample supports a conservative observed-surface estimate.
+
+The separate `POST /api/vision/table-frame` flow uses a visible tabletop polygon to robustly fit a plane from metric depth. The operator selects an origin point and points defining +X and +Y. The backend samples each anchor from current confident depth, projects the basis directions onto the fitted plane, orthogonalizes them, and defines +Z as +X cross +Y. `TableFrame.world_to_table_m` transforms ARKit-world metres to operator-table metres. The existing 2D homography stays independent and continues to supply only `workspace_mm` XY.
+
+`POST /api/vision/bins` stores an operator-named RGB polygon and derives its observed visible-region median and coverage in the calibrated table frame. Its position is not a verified safe place pose. Bin identity/color are operator metadata, not automatic color classification. Table and bin calibrations are in-memory, tied to the current phone session, expire after 600 seconds, and clear on disconnect; the current sensor frame must be no older than two seconds for new calibration. Tracking must be `Normal`.
 
 ## Coordinate frames
 
 - Image: pixel `(u,v)` with origin at top-left.
-- Table: calibrated planar `(x_mm,y_mm)`.
+- Legacy planar table map: calibrated `(x_mm,y_mm)` only.
+- Operator 3D table: calibrated `(x_m,y_m,z_m)` (also published in mm), with +X and +Y selected by the operator and +Z their right-handed cross product. The fitted surface may be tilted.
 - Camera: ARKit camera coordinates, metres, only when using the iPhone depth path.
 - ARKit world: arbitrary session world origin, metres; points can change after ARKit relocalization/reset.
 - Robot base: not yet commissioned. A measured base-to-table transform is still required.
+
+The dashboard has a separate `/api/phone/depth-stream` MJPEG view. It is encoded from decoded sensor depth with a per-frame 5th–95th percentile color range; only non-finite or non-positive pixels are black. Low-confidence positive samples remain visible and are counted separately. The JPEG is for display only. The sorting preview resolves cube and bin IDs from backend state, reports observed region points and their distance only in a valid common table frame, and always returns `ready_for_execution: false` because robot reachability is not commissioned. `/api/sorting/confirm` still returns 409.
 
 Do not pass table coordinates directly to robot IK until the robot-base transform and arm geometry are measured.
 
