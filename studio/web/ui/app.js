@@ -353,6 +353,9 @@
     $('batch').onclick = runBatch;
     $('export').onclick = exportManifest;
     $('record').onclick = recordEpisode;
+    $('show-coordinates').onchange = (event) => {
+      if (state.viewer) state.viewer.setCoordinateLabelsVisible(event.target.checked);
+    };
     $('instruction').value = CR.runner.DEFAULT_INSTRUCTION;
     $('policy-card').textContent = CR.groot.MODEL_CARD.disclaimer;
   }
@@ -361,6 +364,7 @@
     bind();
     try {
       state.viewer = await CR.viewer.init($('viewport'));
+      state.viewer.setCoordinateLabelsVisible($('show-coordinates').checked);
       bindDrag();
       applyLook();
     } catch (err) {

@@ -502,7 +502,50 @@ async function createView(box) {
   box.append(renderer.domElement, ...labels);
 
   const models = {};
-  let arm = null, drawn = null, cubes = [];
+  let arm = null, drawn = null, cubes = [], cubeLabels = [], coordinateLabelsVisible = true;
+  function makeCubeLabel(cube, side) {
+    const group = new THREE.Group(), canvas = document.createElement('canvas');
+    canvas.width = 240; canvas.height = 80;
+    const context = canvas.getContext('2d'), texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true, depthWrite: false, opacity: 0.82 }));
+    sprite.scale.set(0.19, 0.063, 1);
+    sprite.position.y = side / 2 + 0.043;
+    const marker = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 8, 6), new THREE.MeshBasicMaterial({ color: 0xbaf56c, depthTest: true, transparent: true, opacity: 0.75 }));
+    marker.position.y = side / 2 + 0.005;
+    group.add(marker, sprite);
+    group.visible = coordinateLabelsVisible;
+    scene.add(group);
+    return { group, canvas, context, texture, color: cube.color, lastText: '' };
+  }
+  function updateCubeLabel(label, position) {
+    label.group.position.set(...position);
+    const text = `cube-${label.color}\nX ${position[0].toFixed(3)} m\nY ${position[1].toFixed(3)} m\nZ ${position[2].toFixed(3)} m`;
+    if (text === label.lastText) return;
+    label.lastText = text;
+    const g = label.context;
+    g.clearRect(0, 0, label.canvas.width, label.canvas.height);
+    const lines = text.split('\n');
+    g.font = 'bold 16px monospace';
+    const idWidth = g.measureText(lines[0]).width;
+    g.font = '13px monospace';
+    const valuesWidth = Math.max(...lines.slice(1).map((line) => g.measureText(line).width));
+    g.fillStyle = 'rgba(7, 12, 11, 0.42)';
+    g.fillRect(0, 0, Math.ceil(Math.max(idWidth, valuesWidth) + 10), 68);
+    g.shadowColor = 'rgba(0, 0, 0, 0.9)';
+    g.shadowBlur = 3;
+    g.fillStyle = 'rgba(186, 245, 108, 0.9)';
+    g.font = 'bold 16px monospace';
+    g.fillText(lines[0], 5, 18);
+    g.fillStyle = 'rgba(232, 240, 233, 0.9)';
+    g.font = '13px monospace';
+    lines.slice(1).forEach((line, i) => g.fillText(line, 5, 36 + i * 13));
+    label.texture.needsUpdate = true;
+  }
+  function setCoordinateLabelsVisible(on) {
+    coordinateLabelsVisible = !!on;
+    for (const label of cubeLabels) label.group.visible = coordinateLabelsVisible;
+  }
   async function show(kind) {
     const model = (models[kind] ??= await ARMS[kind].draw());
     if (state.kind !== kind) return; // another one was chosen while this one was being built
@@ -516,6 +559,11 @@ async function createView(box) {
   await show(state.kind);
   function build({ world }) {
     const { BIN } = CR.world, { SCALE, CUBE_MM } = used().sim, k = 1 / SCALE, side = CUBE_MM / 1000, outer = BIN.inner + BIN.wall, mid = BIN.inner + BIN.wall / 2;
+    for (const label of cubeLabels) {
+      scene.remove(label.group);
+      label.group.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } });
+    }
+    cubeLabels = [];
     things.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     things.clear();
     const add = (parent, geometry, color, x = 0, y = 0, z = 0) => {
@@ -536,14 +584,19 @@ async function createView(box) {
       }
       things.add(g);
     }
-    cubes = world.cubes.map((c) => add(things, new RoundedBoxGeometry(side, side, side, 3, side * 0.08), HEX[c.color]));
+    cubes = world.cubes.map((c) => {
+      cubeLabels.push(makeCubeLabel(c, side));
+      return add(things, new RoundedBoxGeometry(side, side, side, 3, side * 0.08), HEX[c.color]);
+    });
   }
   function render(desk) {
     if (arm !== models[state.kind]) return; // still being built
     if (desk !== drawn) build(drawn = desk);
     desk.world.cubes.forEach((c, i) => {
-      cubes[i].position.set(...used().sim.toMetres(c.pos));
+      const position = used().sim.toMetres(c.pos);
+      cubes[i].position.set(...position);
       cubes[i].quaternion.copy(c.rot);
+      updateCubeLabel(cubeLabels[i], position);
     });
     const angles = desk.q;
     arm.setPose(angles);
@@ -562,7 +615,7 @@ async function createView(box) {
   }
   resize();
   addEventListener('resize', resize);
-  return { render, show };
+  return { render, show, setCoordinateLabelsVisible };
 }
 
 function drawLoop(now) {
@@ -588,6 +641,7 @@ function bind() {
   addEventListener('blur', () => state.keys.clear());
   $('arm').onchange = chooseArm;
   $('control').onchange = chooseControl;
+  $('show-coordinates').onchange = (event) => state.view?.setCoordinateLabelsVisible(event.target.checked);
   $('connect').onclick = askToConnect;
   $('disconnect').onclick = disconnect;
   $('w-go').onclick = () => answerWarning(true);
@@ -603,6 +657,7 @@ async function boot() {
   if (!navigator.serial) setUsb('USB is not available in this browser. Use the desktop app.');
   try {
     state.view = await createView($('sim'));
+    state.view.setCoordinateLabelsVisible($('show-coordinates').checked);
   } catch (err) {
     $('sim').textContent = '3D view unavailable: ' + err.message;
   }

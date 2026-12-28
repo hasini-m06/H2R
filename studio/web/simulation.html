@@ -19,6 +19,7 @@ h1{margin:4px 0;font-size:24px}.eyebrow,.mono{font:11px monospace;color:var(--mu
 #viewport{position:relative;min-height:300px;color:var(--muted)}#viewport canvas{display:block;width:100%;border-radius:4px}
 .overlay{position:absolute;left:10px;top:10px;font:11px monospace;color:var(--cyan);background:#080b0bcc;padding:6px 8px;border-radius:3px;pointer-events:none}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}.row label{font:11px monospace;color:var(--muted)}
+.viewer-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.viewer-toggle{display:flex;align-items:center;gap:6px;white-space:nowrap;font:11px monospace;color:var(--muted);letter-spacing:.04em}.viewer-toggle input{accent-color:var(--lime);margin:0}
 textarea{width:100%;min-height:56px;resize:vertical}
 .metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metric{background:var(--panel2);border-radius:4px;padding:8px}
 .metric label{display:block;font:10px monospace;color:var(--muted);text-transform:uppercase}.metric b{font-size:16px}
@@ -51,7 +52,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
 
   <div class="grid">
     <section class="card">
-      <h2>World · orbit to inspect · cyan → lime = denoise steps of the current action chunk</h2>
+      <div class="viewer-head"><h2>World · orbit to inspect · cyan → lime = denoise steps of the current action chunk</h2><label class="viewer-toggle"><input id="show-coordinates" type="checkbox" checked> Show XYZ labels</label></div>
       <div id="viewport"><div class="overlay">phase <span id="m-phase">—</span> · task <span id="m-task">—</span></div></div>
     </section>
 

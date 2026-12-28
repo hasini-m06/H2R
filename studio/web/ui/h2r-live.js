@@ -30,20 +30,21 @@ function setText(id, value) {
 }
 
 const finite = (value) => value !== null && value !== undefined && value !== '' && Number.isFinite(Number(value));
-const mm = (value) => finite(value) ? `${(Number(value) * 1000).toFixed(0)} mm` : 'N/A';
 const colourValue = (colour) => ({ red: '#ff7067', green: '#83dc9a', blue: '#78aaff', yellow: '#f2d98b' }[String(colour || '').toLowerCase()] || '#899690');
 const displayConfidence = (value) => finite(value) ? `${(Number(value) * 100).toFixed(0)}%` : 'N/A';
 
 function positionFor(cube) {
-  const table3d = cube.table_position_mm;
+  const table3d = cube.positions?.operator_table_surface_m;
   if (table3d && ['x', 'y', 'z'].every((axis) => finite(table3d[axis]))) {
-    return { frame: 'Operator table · 3D', values: [table3d.x, table3d.y, table3d.z], overlay: `TABLE ${Number(table3d.x).toFixed(0)}, ${Number(table3d.y).toFixed(0)}, ${Number(table3d.z).toFixed(0)} mm` };
+    const values = ['x', 'y', 'z'].map((axis) => Number(table3d[axis]) * 1000);
+    return { frame: 'Operator table · visible surface', values, overlay: `TABLE SURFACE ${values.map((value) => value.toFixed(0)).join(', ')} mm` };
   }
-  const world = cube.world_surface_m;
-  if (world && finite(world.x_m) && finite(world.y_m) && finite(world.z_m)) {
-    return { frame: 'ARKit world · visible surface point', values: [world.x_m * 1000, world.y_m * 1000, world.z_m * 1000], overlay: `WORLD ${mm(world.x_m)} · ${mm(world.y_m)} · ${mm(world.z_m)}` };
+  const world = cube.positions?.arkit_world_surface_m;
+  if (world && ['x', 'y', 'z'].every((axis) => finite(world[axis]))) {
+    const values = ['x', 'y', 'z'].map((axis) => Number(world[axis]) * 1000);
+    return { frame: 'ARKit world · visible surface region', values, overlay: `WORLD SURFACE ${values.map((value) => value.toFixed(0)).join(', ')} mm` };
   }
-  const table = cube.workspace_mm;
+  const table = cube.positions?.planar_table_map_mm;
   if (table && finite(table.x_mm) && finite(table.y_mm)) {
     return { frame: 'Planar table map · XY only', values: [table.x_mm, table.y_mm, null], overlay: `2D TABLE ${Number(table.x_mm).toFixed(0)}, ${Number(table.y_mm).toFixed(0)} mm · Z N/A` };
   }
@@ -159,9 +160,9 @@ function renderCubes(cubes, camera, bins = []) {
     return;
   }
   for (const cube of cubes || []) {
-    const [x, y, width, height] = cube.bbox || [];
+    const [x, y, width, height] = cube.bbox_raw_px || [];
     const hasBox = [x, y, width, height].every(Number.isFinite) && width > 0 && height > 0;
-    const pixel = Array.isArray(cube.pixel) && cube.pixel.length >= 2 && cube.pixel.every(Number.isFinite) ? cube.pixel : null;
+    const pixel = Array.isArray(cube.pixel_raw_px) && cube.pixel_raw_px.length >= 2 && cube.pixel_raw_px.every(Number.isFinite) ? cube.pixel_raw_px : null;
     let center = null;
     if (hasBox) {
       const box = rotated ? [rawHeight - y - height, x, height, width] : [x, y, width, height];
@@ -177,17 +178,26 @@ function renderCubes(cubes, camera, bins = []) {
       dot.setAttribute('fill', colourValue(cube.colour)); dot.setAttribute('stroke', '#08100d'); dot.setAttribute('stroke-width', String(Math.max(2, displayWidth / 500)));
       overlay.append(dot);
       const pos = positionFor(cube);
+      const titleText = `${String(cube.colour || 'UNKNOWN').toUpperCase()} · ${cube.id || 'ID N/A'}`;
+      const titleSize = Math.max(13, displayWidth / 85), coordinateSize = Math.max(11, displayWidth / 110);
+      const backingWidth = Math.min(displayWidth - 8, Math.max(titleText.length * titleSize * 0.6, pos.overlay.length * coordinateSize * 0.61) + 10);
+      const labelX = Math.max(4, Math.min(displayWidth - backingWidth - 4, center[0] + 10));
+      const labelY = Math.max(16, center[1] - 12);
+      const film = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      film.setAttribute('x', String(labelX - 4)); film.setAttribute('y', String(labelY - 13));
+      film.setAttribute('width', String(backingWidth)); film.setAttribute('height', '34');
+      film.setAttribute('fill', 'rgba(7, 12, 11, 0.48)');
       const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      label.setAttribute('x', center[0] + 10); label.setAttribute('y', Math.max(18, center[1] - 12));
-      label.setAttribute('fill', '#e8f0e9'); label.setAttribute('font-size', String(Math.max(13, displayWidth / 85)));
-      label.setAttribute('font-family', 'monospace'); label.setAttribute('paint-order', 'stroke'); label.setAttribute('stroke', '#08100d'); label.setAttribute('stroke-width', '4');
-      label.textContent = `${String(cube.colour || 'UNKNOWN').toUpperCase()} · ${cube.id || 'ID N/A'}`;
+      label.setAttribute('x', String(labelX)); label.setAttribute('y', String(labelY));
+      label.setAttribute('fill', '#e8f0e9'); label.setAttribute('font-size', String(titleSize));
+      label.setAttribute('font-family', 'monospace'); label.setAttribute('paint-order', 'stroke'); label.setAttribute('stroke', '#08100d'); label.setAttribute('stroke-width', '2');
+      label.textContent = titleText;
       const coordinates = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-      coordinates.setAttribute('x', center[0] + 10); coordinates.setAttribute('y', Math.max(34, center[1] + 6));
-      coordinates.setAttribute('fill', '#e8f0e9'); coordinates.setAttribute('font-size', String(Math.max(11, displayWidth / 110)));
-      coordinates.setAttribute('font-family', 'monospace'); coordinates.setAttribute('paint-order', 'stroke'); coordinates.setAttribute('stroke', '#08100d'); coordinates.setAttribute('stroke-width', '4');
+      coordinates.setAttribute('x', String(labelX)); coordinates.setAttribute('y', String(labelY + 16));
+      coordinates.setAttribute('fill', '#e8f0e9'); coordinates.setAttribute('font-size', String(coordinateSize));
+      coordinates.setAttribute('font-family', 'monospace'); coordinates.setAttribute('paint-order', 'stroke'); coordinates.setAttribute('stroke', '#08100d'); coordinates.setAttribute('stroke-width', '2');
       coordinates.textContent = pos.overlay;
-      overlay.append(label, coordinates);
+      overlay.append(film, label, coordinates);
     }
 
     const card = document.createElement('article');
@@ -221,19 +231,20 @@ function renderCubes(cubes, camera, bins = []) {
       : `Physical dimensions: N/A${cube.dimensions?.reason ? ` · ${cube.dimensions.reason}` : ''}`;
     const dimensionsInfo = document.createElement('span'); dimensionsInfo.textContent = dimensions; meta.append(dimensionsInfo);
     const distanceInfo = document.createElement('span');
-    distanceInfo.textContent = `Camera-to-centre distance: ${finite(cube.camera_center_distance_mm) ? `${Number(cube.camera_center_distance_mm).toFixed(0)} mm (estimated)` : 'N/A'} · visible surface distance: ${finite(cube.surface_distance_mm) ? `${Number(cube.surface_distance_mm).toFixed(0)} mm (measured depth)` : 'N/A'}`;
+    distanceInfo.textContent = `Camera-to-object-centre distance: ${finite(cube.distances?.camera_to_object_centre_m) ? `${(Number(cube.distances.camera_to_object_centre_m) * 1000).toFixed(0)} mm` : 'N/A'} · camera-to-visible-surface distance: ${finite(cube.distances?.camera_to_visible_surface_m) ? `${(Number(cube.distances.camera_to_visible_surface_m) * 1000).toFixed(0)} mm (measured depth)` : 'N/A'}`;
     meta.append(distanceInfo);
-    const cameraSurface = cube.camera_surface_arkit_m;
+    const cameraSurface = cube.positions?.arkit_camera_surface_m;
     const cameraInfo = document.createElement('span');
     cameraInfo.textContent = cameraSurface && ['x', 'y', 'z'].every((axis) => finite(cameraSurface[axis]))
-      ? `Camera surface XYZ · X ${Number(cameraSurface.x * 1000).toFixed(0)} · Y ${Number(cameraSurface.y * 1000).toFixed(0)} · Z ${Number(cameraSurface.z * 1000).toFixed(0)} mm (ARKit camera axes)`
+      ? `ARKit camera visible-surface XYZ · ${['x', 'y', 'z'].map((axis) => `${axis.toUpperCase()} ${(Number(cameraSurface[axis]) * 1000).toFixed(0)} mm`).join(' · ')}`
       : 'Camera-space surface XYZ: N/A';
     meta.append(cameraInfo);
     const pixelInfo = document.createElement('span'); pixelInfo.textContent = pixel ? `Image centre: ${pixel.map((n) => Number(n).toFixed(1)).join(', ')} px${hasBox ? ` · box ${width} × ${height} px` : ''}` : 'Image point: N/A'; meta.append(pixelInfo);
     const matchingBin = (bins || []).find((bin) => bin.colour && String(bin.colour).toLowerCase() === String(cube.colour).toLowerCase());
     const targetInfo = document.createElement('span');
-    targetInfo.textContent = matchingBin && cube.table_position_m
-      ? `${cube.colour} → ${matchingBin.id} · surface-region distance ${Math.hypot(...['x', 'y', 'z'].map((axis) => Number(cube.table_position_m[axis]) - Number(matchingBin.table_position_m[axis]))).toFixed(3)} m (not a motion path)`
+    const cubeTable = cube.positions?.operator_table_surface_m;
+    targetInfo.textContent = matchingBin && cubeTable && matchingBin.table_position_m
+      ? `${cube.colour} → ${matchingBin.id} · table-frame surface-region distance ${Math.hypot(...['x', 'y', 'z'].map((axis) => Number(cubeTable[axis]) - Number(matchingBin.table_position_m[axis]))).toFixed(3)} m (not a motion path)`
       : 'Bin assignment / distance: N/A';
     meta.append(targetInfo);
     card.append(meta);
@@ -270,8 +281,10 @@ function renderValidation(cubes, camera) {
     $('ref-x').value = reference.x ?? ''; $('ref-y').value = reference.y ?? ''; $('ref-z').value = reference.z ?? '';
   }
   const cube = (cubes || []).find((item) => String(item.id || '') === selectedValidationId);
-  const table = cube?.table_position_mm;
-  const valid = Boolean(camera?.table_frame?.valid && table && ['x', 'y', 'z'].every((axis) => finite(table[axis])));
+  const tableM = cube?.positions?.operator_table_surface_m;
+  const table = tableM && ['x', 'y', 'z'].every((axis) => finite(tableM[axis]))
+    ? Object.fromEntries(['x', 'y', 'z'].map((axis) => [axis, Number(tableM[axis]) * 1000])) : null;
+  const valid = Boolean(camera?.table_frame?.valid && table);
   setText('validation-frame', valid ? 'Same frame · operator table XYZ' : '3D table coordinates unavailable');
   for (const input of [$('ref-x'), $('ref-y'), $('ref-z')]) input.disabled = !valid;
   const referenceX = $('ref-x').value === '' ? NaN : Number($('ref-x').value);
@@ -321,6 +334,94 @@ function renderArm(state) {
   svg.innerHTML = parts.join('');
   const target = state.target_mm;
   setText('robot-target', target ? `Simulated target · ${target.map((n) => Number(n).toFixed(1)).join(', ')} mm` : 'Target preview disabled · no target');
+}
+
+function pointText(point, unit = 'm') {
+  return point && ['x', 'y', 'z'].every((axis) => finite(point[axis]))
+    ? `X ${Number(point.x).toFixed(3)} · Y ${Number(point.y).toFixed(3)} · Z ${Number(point.z).toFixed(3)} ${unit}` : 'N/A';
+}
+
+function renderStudioTelemetry(spatial) {
+  const stream = spatial?.streams?.iphone || {};
+  const badge = $('stream-mode');
+  const mode = ['LIVE', 'REPLAY', 'STALE', 'OFFLINE'].includes(stream.mode) ? stream.mode : 'OFFLINE';
+  setText('stream-mode', mode);
+  badge.className = `stream-badge ${mode === 'LIVE' || mode === 'REPLAY' ? 'ok' : mode === 'STALE' ? 'warn' : 'muted'}`;
+  const stamp = stream.source_timestamp || {};
+  setText('spatial-timestamp', finite(stamp.value)
+    ? `${stamp.clock || 'source clock'} ${Number(stamp.value).toFixed(3)} s · frame ${stream.frame_id ?? 'N/A'} · age ${finite(stream.age_s) ? `${Number(stream.age_s).toFixed(2)} s` : 'N/A'}`
+    : 'Frame timestamp unavailable');
+
+  const studioStream = spatial?.streams?.studio || {};
+  const studioMode = studioStream.mode || 'OFFLINE';
+  const age = finite(studioStream.age_s) ? ` · telemetry age ${Number(studioStream.age_s).toFixed(2)} s` : '';
+  const human = spatial?.human_arm || {};
+  const humanFresh = studioMode === 'LIVE' && human.state && human.state !== 'unavailable';
+  setText('human-telemetry-state', humanFresh
+    ? `${String(human.state).toUpperCase()} · ${human.source || 'Studio webcam'}${age}`
+    : `${studioMode === 'STALE' ? 'STALE' : 'UNAVAILABLE'} · ${human.reason || 'Open the Code Red Human arm page and enable the webcam.'}${age}`);
+  $('human-telemetry-state').className = `state-copy ${humanFresh ? 'ok' : studioMode === 'STALE' ? 'warn' : 'muted'}`;
+
+  const svg = $('human-skeleton');
+  svg.replaceChildren();
+  const sides = [['left', '#72dfe0'], ['right', '#baf56c']];
+  const coordinates = $('human-joints'); coordinates.replaceChildren();
+  const addRow = (text) => { const row = document.createElement('div'); row.textContent = text; coordinates.append(row); };
+  let visiblePoints = 0;
+  for (const [side, colour] of sides) {
+    const arm = human.joints?.[side] || {};
+    const ids = ['shoulder', 'elbow', 'wrist'];
+    const screen = ids.map((name) => arm.joints?.[name]?.image_normalized || null);
+    for (let i = 0; i < 2; i += 1) {
+      const a = screen[i], b = screen[i + 1];
+      if (!a || !b || ![a.x, a.y, b.x, b.y].every(finite)) continue;
+      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+      line.setAttribute('x1', String((1 - Number(a.x)) * 100)); line.setAttribute('y1', String(Number(a.y) * 100));
+      line.setAttribute('x2', String((1 - Number(b.x)) * 100)); line.setAttribute('y2', String(Number(b.y) * 100));
+      line.setAttribute('stroke', colour); line.setAttribute('class', 'pose-line'); svg.append(line);
+    }
+    for (let i = 0; i < ids.length; i += 1) {
+      const name = ids[i], joint = arm.joints?.[name] || {}, pos = joint.position_m, image = joint.image_normalized;
+      if (image && finite(image.x) && finite(image.y)) {
+        visiblePoints += 1;
+        const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+        dot.setAttribute('cx', String((1 - Number(image.x)) * 100)); dot.setAttribute('cy', String(Number(image.y) * 100));
+        dot.setAttribute('r', '2.7'); dot.setAttribute('fill', colour); dot.setAttribute('class', 'pose-joint'); svg.append(dot);
+      }
+      addRow(`${side.toUpperCase()} ${name} · ${pointText(pos)}${finite(joint.visibility) ? ` · vis ${(Number(joint.visibility) * 100).toFixed(0)}%` : ' · vis N/A'}`);
+    }
+    const hand = arm.hand_image_normalized;
+    addRow(`${side.toUpperCase()} hand image · ${hand && finite(hand.x) && finite(hand.y) ? `x ${Number(hand.x).toFixed(3)} · y ${Number(hand.y).toFixed(3)} normalized` : 'N/A'}`);
+  }
+  if (!visiblePoints) {
+    svg.replaceChildren();
+    const empty = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    empty.setAttribute('x', '50'); empty.setAttribute('y', '52'); empty.setAttribute('text-anchor', 'middle');
+    empty.setAttribute('fill', '#899690'); empty.setAttribute('font-size', '5');
+    empty.textContent = studioMode === 'STALE' ? 'STALE LANDMARKS' : 'NO CURRENT LANDMARKS'; svg.append(empty);
+  }
+
+  const g1 = spatial?.g1_simulation || {};
+  const g1Fresh = studioMode === 'LIVE' && g1.state && g1.state !== 'unavailable';
+  setText('g1-telemetry-state', g1Fresh
+    ? `${String(g1.state).toUpperCase()} · ${g1.task_phase || 'phase N/A'}${age}`
+    : `${studioMode === 'STALE' ? 'STALE' : 'UNAVAILABLE'} · ${g1.reason || 'Open the Code Red Human arm page to publish local G1 simulation telemetry.'}${age}`);
+  $('g1-telemetry-state').className = `state-copy ${g1Fresh ? 'ok' : studioMode === 'STALE' ? 'warn' : 'muted'}`;
+  const arms = $('g1-arms'); arms.replaceChildren();
+  for (const side of ['left', 'right']) {
+    const arm = g1.arms?.[side] || {};
+    const card = document.createElement('div'); card.className = 'robot-arm';
+    const title = document.createElement('b'); title.textContent = `${side.toUpperCase()} ARM · ${arm.state || 'unavailable'}`;
+    const joints = Array.isArray(arm.joint_positions_rad) && arm.joint_positions_rad.length === 3
+      ? arm.joint_positions_rad.map((value) => finite(value) ? `${(Number(value) * 180 / Math.PI).toFixed(1)}°` : 'N/A').join(' · ')
+      : 'N/A';
+    const values = document.createElement('div');
+    values.textContent = `Yaw / pitch / elbow · ${joints}\nGripper · ${finite(arm.gripper) ? `${(Number(arm.gripper) * 100).toFixed(0)}%` : 'N/A'}\nEE · ${pointText(arm.end_effector_m)}\nTarget · ${pointText(arm.target_m)}\nPhase · ${arm.task_phase || 'N/A'}${arm.target_cube ? ` · ${arm.target_cube} cube` : ''}\nIK · ${arm.ik?.reachable == null ? 'N/A' : arm.ik.reachable ? 'reachable' : 'unreachable'}${finite(arm.ik?.residual_m) ? ` · error ${(Number(arm.ik.residual_m) * 1000).toFixed(1)} mm` : ''}`;
+    card.append(title, values); arms.append(card);
+  }
+  setText('g1-sim-time', finite(g1.source_timestamp_s)
+    ? `G1 simulation clock ${Number(g1.source_timestamp_s).toFixed(2)} s · frame ${g1.coordinate_frame?.id || 'N/A'}`
+    : 'G1 simulation clock · N/A');
 }
 
 function render(state) {
@@ -381,10 +482,12 @@ function render(state) {
   if (!String($('sort-gate').textContent || '').startsWith('PREVIEW_ONLY') && !String($('sort-gate').textContent || '').startsWith('INCOMPLETE')) {
     setText('sort-gate', 'Sorting remains preview-only; physical robot reachability is unavailable and execution is disabled.');
   }
-  renderCubes(state.cubes || [], camera, state.bins || []);
-  renderBins(state.bins || []);
-  renderValidation(state.cubes || [], camera);
+  const spatial = state.spatial || {};
+  renderCubes(spatial.cubes || [], camera, spatial.bins || []);
+  renderBins(spatial.bins || []);
+  renderValidation(spatial.cubes || [], camera);
   renderArm(state);
+  renderStudioTelemetry(state.spatial);
 }
 
 function paint() {

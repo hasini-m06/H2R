@@ -34,8 +34,8 @@ pre{font:12px monospace;white-space:pre-wrap;color:var(--muted);margin:6px 0 0}
   <header>
     <div><div class="eyebrow">H2R-SORT · human video → robot supervision · team XP Robotics</div><h1>Human-to-robot pipeline (synthetic prototype)</h1></div>
   </header>
-  <div class="notice"><b>SYNTHETIC PROTOTYPE.</b> Camera/video input is real; demonstration clips, robot simulation, and mock policy are synthetic. Its scores are not PS-02 results.</div>
-  <details class="scope-details"><summary>Measurement limits and data provenance</summary><p>Click the four corners of something flat of known size on the table (an A4 sheet, or one of the paper zones) and keep the camera still, looking down at the table at 30° or more. One ordinary camera, processed on this computer. A carried cube's height is estimated from its apparent size and the hand's, and is often 3–5 cm off, sometimes over 10, more from the front; so is the hand. The organisers published no demo video or dataset (the brief asks teams to record their own), so these 30 human demonstration clips are rendered synthetically, with ground truth for scoring. The robot side is the CODE RED kinematic sim plus the <b>GR00T-N1.6-like mock</b> policy. This is not Isaac Sim and not real GR00T fine-tuning. "Post-training" fits a small next-cube model. Robot model: Unitree G1 URDF and meshes, BSD-3-Clause, © Unitree Robotics (assets/g1/LICENSE).</p></details>
+  <div class="notice"><b>RGB RECONSTRUCTION.</b> The built-in clip selector is synthetic. Use “or your recording” for the recorded top/front human cube demonstrations. Cube coordinates come from the RGB reconstruction and its calibration; lifted height is estimated, not LiDAR or simulator truth.</div>
+  <details class="scope-details"><summary>Measurement limits and data provenance</summary><p>For a recorded video, click the four corners of a flat rectangle of known size on the table and enter its measured dimensions and cube edge. The RGB pipeline calibrates the camera to that table frame, tracks coloured cube outlines, and estimates carried height from cube outline and hand scale over time. Resting cube height comes from the known cube size and table plane. Coordinates are RGB estimates; use the reported uncertainty when available. A single RGB view cannot guarantee accurate height through occlusion or ambiguous geometry. The built-in 30 clips and their ground-truth ghosts are synthetic. The robot side is the CODE RED local kinematic simulation plus the <b>GR00T-N1.6-like mock</b> policy, not Isaac Sim or real GR00T fine-tuning. Robot model: Unitree G1 URDF and meshes, BSD-3-Clause, © Unitree Robotics (assets/g1/LICENSE).</p></details>
   <div class="steps"><span>01 capture</span><span>02 calibrate (fiducials)</span><span>03 2D→3D lift + cube-first segmentation</span><span>04 IK retarget</span><span>05 four gates</span><span>06 package (LeRobot-v2 style)</span><span>07 mock post-train</span><span>08 matched evaluation</span><span>09 fake GR00T execution</span></div>
 
   <div class="grid2">
@@ -62,8 +62,9 @@ pre{font:12px monospace;white-space:pre-wrap;color:var(--muted);margin:6px 0 0}
       <pre id="liveLog" role="log" aria-label="Picks and placements" tabindex="0" hidden style="max-height:130px;overflow:auto"></pre>
     </section>
     <section class="card">
-      <h2>02–03 · 2D → 3D reconstruction (camera, lift rays, tracks · synthetic clips: solid white outline = ground truth)</h2>
+      <h2>02–03 · 2D → 3D reconstruction (RGB estimate; synthetic clips also show ground truth)</h2>
       <div class="row"><button id="record">Record 2D→3D side-by-side (WebM)</button><span class="mono" id="reconInfo"></span></div>
+      <div class="row"><label><input id="showXYZ" type="checkbox" checked> Show XYZ Coordinates</label><span class="mono" id="xyzFrame">Origin: calibrated rectangle centre · X right · Y near-to-far · Z above table · metres</span></div>
       <div class="row" id="reconLive" hidden>
         <label><input id="overVideo" type="checkbox"> See it from the video's camera, over the video</label>
         <button id="exportTrio" disabled title="Plays a finished recording again and saves the three side by side">Export video + 3D + robot (WebM)</button>

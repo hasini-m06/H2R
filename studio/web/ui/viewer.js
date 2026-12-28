@@ -119,7 +119,7 @@
     poseG1(G.stanceQ());
     const v3 = (p) => new THREE.Vector3(p.x, p.y, p.z);
 
-    let binMeshes = [], cubeMeshes = [], pathLines = [];
+    let binMeshes = [], cubeMeshes = [], coordinateLabels = [], pathLines = [];
     // Robustness controls: pixels only, the sim and the mock policy never see them.
     const lights = [];
     scene.traverse((o) => o.isLight && lights.push([o, o.intensity]));
@@ -143,14 +143,69 @@
     zone.visible = false;
     scene.add(zone);
     const showZone = (on) => (zone.visible = !!on);
+    let coordinateLabelsVisible = true;
+    function makeCoordinateLabel(cube) {
+      const group = new THREE.Group();
+      const canvas = document.createElement('canvas');
+      canvas.width = 240;
+      canvas.height = 80;
+      const context = canvas.getContext('2d');
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: true, depthWrite: false, opacity: 0.82 }));
+      sprite.scale.set(0.19, 0.063, 1);
+      sprite.position.y = W.CUBE / 2 + 0.043;
+      const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(0.0035, 8, 6),
+        new THREE.MeshBasicMaterial({ color: 0xbaf56c, depthTest: true, transparent: true, opacity: 0.75 }),
+      );
+      marker.position.y = W.CUBE / 2 + 0.005;
+      marker.renderOrder = sprite.renderOrder = 2;
+      group.add(marker, sprite);
+      group.visible = coordinateLabelsVisible;
+      scene.add(group);
+      return { group, context, texture, canvas, sprite, marker, lastText: '', color: cube.color };
+    }
+    function updateCoordinateLabel(label, cube) {
+      label.group.position.set(cube.pos.x, cube.pos.y, cube.pos.z);
+      const text = `cube-${label.color}\nX ${cube.pos.x.toFixed(3)} m\nY ${cube.pos.y.toFixed(3)} m\nZ ${cube.pos.z.toFixed(3)} m`;
+      if (text === label.lastText) return;
+      label.lastText = text;
+      const g = label.context;
+      g.clearRect(0, 0, label.canvas.width, label.canvas.height);
+      const lines = text.split('\n');
+      g.font = 'bold 16px monospace';
+      const idWidth = g.measureText(lines[0]).width;
+      g.font = '13px monospace';
+      const valuesWidth = Math.max(...lines.slice(1).map((line) => g.measureText(line).width));
+      g.fillStyle = 'rgba(7, 12, 11, 0.42)';
+      g.fillRect(0, 0, Math.ceil(Math.max(idWidth, valuesWidth) + 10), 68);
+      g.shadowColor = 'rgba(0, 0, 0, 0.9)';
+      g.shadowBlur = 3;
+      g.fillStyle = 'rgba(186, 245, 108, 0.9)';
+      g.font = 'bold 16px monospace';
+      g.fillText(lines[0], 5, 18);
+      g.fillStyle = 'rgba(232, 240, 233, 0.9)';
+      g.font = '13px monospace';
+      lines.slice(1).forEach((line, i) => g.fillText(line, 5, 36 + i * 13));
+      label.texture.needsUpdate = true;
+    }
+    function setCoordinateLabelsVisible(on) {
+      coordinateLabelsVisible = !!on;
+      for (const label of coordinateLabels) label.group.visible = coordinateLabelsVisible;
+    }
     function buildEpisodeMeshes(world) {
-      for (const m of [...binMeshes, ...cubeMeshes]) {
+      for (const m of [...binMeshes, ...cubeMeshes, ...coordinateLabels.map((label) => label.group)]) {
         scene.remove(m);
         m.traverse((o) => {
           if (o.geometry) o.geometry.dispose();
-          if (o.material) o.material.dispose();
+          if (o.material) {
+            if (o.material.map) o.material.map.dispose();
+            o.material.dispose();
+          }
         });
       }
+      coordinateLabels = [];
       const B = W.BIN, outer = B.inner + B.wall;
       binMeshes = world.bins.map((bin) => {
         const g = new THREE.Group();
@@ -168,6 +223,7 @@
         m.castShadow = m.receiveShadow = true;
         m.userData.color = c.color;
         scene.add(m);
+        coordinateLabels.push(makeCoordinateLabel(c));
         return m;
       });
       paintCubes();
@@ -228,6 +284,7 @@
       ep.world.cubes.forEach((c, i) => {
         cubeMeshes[i].position.set(c.pos.x, c.pos.y, c.pos.z);
         if (c.rot) cubeMeshes[i].quaternion.set(c.rot.x, c.rot.y, c.rot.z, c.rot.w); // physics orientation
+        updateCoordinateLabel(coordinateLabels[i], c);
       });
       syncTargets(ep);
       poseG1(ep.body.q); // the pose the physics collides with
@@ -270,7 +327,7 @@
     const setOrbit = (on) => (controls.enabled = !!on);
     resize();
     addEventListener('resize', resize);
-    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone };
+    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone, setCoordinateLabelsVisible };
   }
 
   CR.viewer = { init };

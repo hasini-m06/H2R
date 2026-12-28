@@ -1,4 +1,6 @@
 from pathlib import Path
+from datetime import datetime, timezone
+from math import isfinite
 import asyncio, json, time, os
 from collections import deque
 from threading import Lock, RLock
@@ -50,9 +52,102 @@ class BinRegion(BaseModel):
     colour: str | None=Field(default=None,max_length=24)
     image_polygon: list[tuple[float,float]]
 
+class StudioSpatialTelemetry(BaseModel):
+    schema_version: int
+    sampled_at_utc: str
+    source_timestamp_ms: float
+    human_arm: dict
+    g1_simulation: dict
+
+def _all_numbers_finite(value):
+    if isinstance(value,bool) or value is None or isinstance(value,str): return True
+    if isinstance(value,(int,float)): return isfinite(float(value))
+    if isinstance(value,list): return all(_all_numbers_finite(item) for item in value)
+    if isinstance(value,dict): return all(isinstance(key,str) and _all_numbers_finite(item) for key,item in value.items())
+    return False
+
+def _build_spatial_snapshot(state, now=None):
+    now=time.monotonic() if now is None else float(now)
+    phone=state.get('phone') or {};camera=state.get('camera') or {}
+    processed_at=camera.get('processed_monotonic')
+    if processed_at is None: processed_at=phone.get('received_monotonic')
+    phone_age=max(0.0,now-float(processed_at)) if isinstance(processed_at,(int,float)) and isfinite(float(processed_at)) else None
+    phone_connected=bool(phone.get('connected'))
+    phone_mode='OFFLINE' if not phone_connected else ('LIVE' if phone_age is not None and phone_age<=2.0 else 'STALE')
+    studio=state.get('studio_telemetry') or {}
+    studio_age=max(0.0,now-float(studio['received_monotonic'])) if isinstance(studio.get('received_monotonic'),(int,float)) else None
+    studio_mode='LIVE' if studio_age is not None and studio_age<=2.0 else ('STALE' if studio_age is not None else 'OFFLINE')
+    table=camera.get('table_frame') or {'valid':False,'state':'not_calibrated','frame':'operator_table','units':'m'}
+    objects=[]
+    for cube in state.get('cubes') or []:
+        objects.append({
+            'id':cube.get('id'),'class':cube.get('class'),'colour':cube.get('colour'),
+            'confidence':cube.get('confidence'),'bbox_raw_px':cube.get('bbox'),'pixel_raw_px':cube.get('pixel'),
+            'source_timestamp':{'value':cube.get('timestamp'),'clock':phone.get('timestamp_clock')},
+            'positions':{
+                'arkit_camera_surface_m':cube.get('camera_surface_arkit_m'),
+                'arkit_world_surface_m':cube.get('world_region_m') or cube.get('world_surface_m'),
+                'operator_table_surface_m':cube.get('table_position_m'),
+                'planar_table_map_mm':cube.get('workspace_mm'),
+            },
+            'distances':{
+                'camera_to_visible_surface_m':(float(cube['surface_distance_mm'])/1000.0 if isinstance(cube.get('surface_distance_mm'),(int,float)) else None),
+                'camera_to_object_centre_m':None,
+            },
+            'dimensions':cube.get('dimensions'),'depth_quality':cube.get('depth_quality'),
+            'visibility':cube.get('visibility'),
+        })
+    bins=[]
+    for item in state.get('bins') or []:
+        calibrated=item.get('calibrated_monotonic')
+        calibration_age=max(0.0,now-float(calibrated)) if isinstance(calibrated,(int,float)) and isfinite(float(calibrated)) else None
+        bins.append({**item,'coordinate_frame':'operator_table','calibration_age_s':calibration_age,
+                     'stale':calibration_age is None or calibration_age>600.0})
+    human=studio.get('human_arm')
+    g1=studio.get('g1_simulation')
+    if human is None: human={'state':'unavailable','reason':'Studio Human arm telemetry has not been received','coordinate_frame':None,'joints':{}}
+    if g1 is None: g1={'state':'unavailable','reason':'Studio G1 simulation telemetry has not been received','coordinate_frame':None,'arms':{}}
+    return {
+        'schema_version':1,'published_at_utc':datetime.now(timezone.utc).isoformat(),
+        'streams':{
+            'iphone':{'mode':phone_mode,'frame_id':camera.get('frame_id',phone.get('frame_id')),
+                'source_timestamp':{'value':phone.get('timestamp'),'clock':phone.get('timestamp_clock')},
+                'age_s':phone_age,'depth_available':bool(phone.get('depth_available')),
+                'intrinsics_available':bool(camera.get('intrinsics_available')),
+                'camera_pose_available':bool(camera.get('camera_pose_available'))},
+            'studio':{'mode':studio_mode,'sampled_at_utc':studio.get('sampled_at_utc'),
+                'source_timestamp_ms':studio.get('source_timestamp_ms'),'source_clock':'browser_performance_monotonic_ms',
+                'age_s':studio_age},
+        },
+        'frames':{
+            'arkit_camera':{'units':'m','axes':'ARKit camera: +X image-right, +Y up, -Z forward'},
+            'arkit_world':{'units':'m','axes':'ARKit world; independent of camera and table'},
+            'operator_table':table,
+            'robot_base':{'state':'unavailable','reason':'no calibrated robot-base transform is available'},
+        },
+        'cubes':objects,'bins':bins,
+        'human_arm':human,'g1_simulation':g1,
+    }
+
 def publish():
     latest['teleop_enabled']=safety.enabled;latest['estop']=safety.estopped
-    return json.loads(json.dumps(latest))
+    snapshot=json.loads(json.dumps(latest))
+    snapshot['spatial']=_build_spatial_snapshot(snapshot)
+    return snapshot
+
+@app.post('/api/studio/spatial-telemetry')
+def studio_spatial_telemetry(payload: StudioSpatialTelemetry):
+    if payload.schema_version!=1: raise HTTPException(422,'unsupported Studio spatial telemetry schema')
+    if not isfinite(payload.source_timestamp_ms) or payload.source_timestamp_ms<0:
+        raise HTTPException(422,'Studio source timestamp must be a finite monotonic millisecond value')
+    if len(json.dumps(payload.model_dump(),separators=(',',':')))>32768:
+        raise HTTPException(413,'Studio spatial telemetry is too large')
+    if not _all_numbers_finite(payload.model_dump()):
+        raise HTTPException(422,'Studio spatial telemetry must contain finite numeric values')
+    try: datetime.fromisoformat(payload.sampled_at_utc.replace('Z','+00:00'))
+    except (AttributeError,ValueError): raise HTTPException(422,'sampled_at_utc must be an ISO timestamp')
+    latest['studio_telemetry']={**payload.model_dump(),'received_monotonic':time.monotonic()}
+    return {'accepted':True,'schema_version':1}
 
 @app.get('/api/status')
 def status(): return publish()
@@ -384,6 +479,11 @@ async def phone_socket(ws: WebSocket):
                 latest['camera']={'state':'connected','width':result.width,'height':result.height,
                     'display_width':display_width,'display_height':display_height,'display_orientation':orientation,
                     'calibrated':result.calibrated,'source':'iPhone ARKit',
+                    'frame_id':latest_phone_frame_id,'timestamp':metadata.get('timestamp'),
+                    'timestamp_clock':metadata.get('timestamp_clock','ar_session_monotonic_seconds'),
+                    'processed_monotonic':time.monotonic(),
+                    'intrinsics_available':bool(metadata.get('intrinsics')),
+                    'camera_pose_available':bool(metadata.get('T_world_camera')),
                     'table_frame':_table_calibration_status(metadata.get('tracking'),active_table_frame)}
                 latest['cubes']=result.cubes
                 now=time.monotonic()
@@ -420,7 +520,8 @@ async def phone_socket(ws: WebSocket):
                 frame_times.append(arrival)
                 fps=(len(frame_times)-1)/(frame_times[-1]-frame_times[0]) if len(frame_times)>1 and frame_times[-1]>frame_times[0] else 0.0
                 latest['phone']={'connected':True,'handshake':'H2R1','frame_id':latest_phone_frame_id,'frames_received':connection_frame_count,
-                    'fps':round(fps,1),'timestamp':metadata.get('timestamp'),'tracking':metadata.get('tracking'),
+                    'fps':round(fps,1),'timestamp':metadata.get('timestamp'),
+                    'timestamp_clock':metadata.get('timestamp_clock','ar_session_monotonic_seconds'),'tracking':metadata.get('tracking'),
                     'rgb_width':metadata.get('width'),'rgb_height':metadata.get('height'),
                     'depth_available':metadata.get('depth_available',False),'depth_used':False,
                     'depth_width':metadata.get('depth_width',0),'depth_height':metadata.get('depth_height',0),

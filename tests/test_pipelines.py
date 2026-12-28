@@ -34,6 +34,59 @@ def test_cube_vision_processes_frame_without_calibration():
     result=CubeVision().process(frame)
     assert result.width==160 and result.height==120 and not result.calibrated
 
+def test_spatial_status_keeps_source_frames_timestamps_and_staleness_separate():
+    from h2r.api.app import _build_spatial_snapshot
+    state={
+        'phone':{'connected':True,'frame_id':12,'timestamp':42.25,'timestamp_clock':'ar_session_monotonic_seconds','depth_available':True,'received_monotonic':5.0},
+        'camera':{'processed_monotonic':5.1,'intrinsics_available':True,'camera_pose_available':True,
+                  'table_frame':{'valid':True,'frame':'operator_table','units':'m'}},
+        'cubes':[{'id':'cube-1','class':'cube','colour':'red','confidence':0.9,'bbox':[10,20,30,40],
+                  'timestamp':42.25,'camera_surface_arkit_m':{'x':0.1,'y':0.2,'z':-0.8},
+                  'world_region_m':{'x':1.1,'y':0.2,'z':-0.8},'table_position_m':{'x':0.1,'y':0.2,'z':0.03},
+                  'surface_distance_mm':830,'camera_center_distance_mm':None,
+                  'dimensions':{'status':'partial_surface_estimate'}}],
+        'bins':[{'id':'red-bin','table_position_m':{'x':0.2,'y':0.3,'z':0.0}}],
+        'studio_telemetry':{'received_monotonic':5.2,'human_arm':{'state':'tracking'},
+                            'g1_simulation':{'state':'simulating','coordinate_frame':{'id':'studio_g1_fixed_base'}}},
+    }
+    snapshot=_build_spatial_snapshot(state,now=5.5)
+    assert snapshot['streams']['iphone']['mode']=='LIVE'
+    assert snapshot['streams']['iphone']['source_timestamp']=={'value':42.25,'clock':'ar_session_monotonic_seconds'}
+    assert snapshot['streams']['studio']['mode']=='LIVE'
+    cube=snapshot['cubes'][0]
+    assert cube['positions']['arkit_camera_surface_m']['z']==-0.8
+    assert cube['positions']['operator_table_surface_m']['z']==0.03
+    assert cube['distances']['camera_to_visible_surface_m']==pytest.approx(0.83)
+    assert cube['distances']['camera_to_object_centre_m'] is None
+    assert snapshot['frames']['operator_table']['frame']=='operator_table'
+    assert snapshot['frames']['robot_base']['state']=='unavailable'
+    assert snapshot['g1_simulation']['coordinate_frame']['id']=='studio_g1_fixed_base'
+    stale=_build_spatial_snapshot(state,now=8.0)
+    assert stale['streams']['iphone']['mode']=='STALE'
+    assert stale['streams']['studio']['mode']=='STALE'
+
+def test_studio_spatial_telemetry_endpoint_is_status_only_and_rejects_non_finite_values():
+    import copy
+    from fastapi.testclient import TestClient
+    from h2r.api import app as api
+    old=copy.deepcopy(api.latest.get('studio_telemetry'))
+    try:
+        client=TestClient(api.app)
+        payload={'schema_version':1,'sampled_at_utc':'2026-12-28T12:00:00Z','source_timestamp_ms':1234.5,
+                 'human_arm':{'state':'partial','coordinate_frame':{'id':'mediapipe_body_relative','units':'m'},'joints':{}},
+                 'g1_simulation':{'state':'simulating','coordinate_frame':{'id':'studio_g1_fixed_base','units':'m'},'arms':{}}}
+        result=client.post('/api/studio/spatial-telemetry',json=payload)
+        assert result.status_code==200 and result.json()['accepted']
+        spatial=client.get('/api/status').json()['spatial']
+        assert spatial['human_arm']['coordinate_frame']['id']=='mediapipe_body_relative'
+        assert spatial['g1_simulation']['coordinate_frame']['id']=='studio_g1_fixed_base'
+        bad={**payload,'source_timestamp_ms':float('nan')}
+        import json
+        assert client.post('/api/studio/spatial-telemetry',content=json.dumps(bad).encode(),headers={'content-type':'application/json'}).status_code==422
+    finally:
+        if old is None: api.latest.pop('studio_telemetry',None)
+        else: api.latest['studio_telemetry']=old
+
 def test_forward_inverse_kinematics_roundtrip():
     from h2r.robot.model import ArmGeometry, JointLimit, forward_kinematics, inverse_kinematics
     geometry=ArmGeometry(100,100,40)

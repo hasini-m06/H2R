@@ -14,6 +14,7 @@ const state = {
   mimic: TP.createMimic(), tracker: null, trackerReady: false, busy: false, lastTime: -1, image: null, hands: null,
   policy: null, ep: null, seed: 7001, viewer: null, acc: 0, last: 0,
   pilot: null, doing: null, said: '', pinched: { left: false, right: false }, spaceGrip: false, restartAt: 0,
+  latestHuman: null, telemetryAt: 0, telemetryInFlight: false,
 };
 
 CR.humanArm = state; // read-only handle so a test harness can check what the page is tracking
@@ -82,10 +83,93 @@ function trackFrame({ time, pose, hand }) {
   state.image = pose.landmarks[0] || null;
   const size = { w: video.videoWidth || 640, h: video.videoHeight || 480 };
   const arms = state.mimic.track(pose.worldLandmarks[0] || null, state.image, state.hands, size, time / 1000);
+  state.latestHuman = { time, arms };
   drawPose(state.image);
   const hips = state.image && [23, 24].every((i) => (state.image[i].visibility ?? 1) >= MIN_VIS && state.image[i].y < 1);
   $('m-track').textContent = !state.image ? 'no body' : hips ? 'body' : 'body, hips guessed';
   if (state.image) drive(arms, state.image, size);
+}
+
+function finitePoint(point) {
+  return point && ['x', 'y', 'z'].every((axis) => Number.isFinite(Number(point[axis])))
+    ? { x: Number(point.x), y: Number(point.y), z: Number(point.z) } : null;
+}
+
+function studioSpatialTelemetry(now) {
+  const frame = state.latestHuman;
+  const world = state.mimic.world;
+  const indices = { left: { shoulder: 11, elbow: 13, wrist: 15 }, right: { shoulder: 12, elbow: 14, wrist: 16 } };
+  const joints = Object.fromEntries(Object.entries(indices).map(([side, ids]) => {
+    const positions = {};
+    for (const [name, index] of Object.entries(ids)) {
+      const image = frame?.arms && state.image?.[index];
+      const position = finitePoint(world?.[index]);
+      positions[name] = {
+        position_m: position,
+        visibility: image && Number.isFinite(Number(image.visibility)) ? Number(image.visibility) : null,
+        image_normalized: image && Number.isFinite(image.x) && Number.isFinite(image.y) ? { x: image.x, y: image.y } : null,
+      };
+    }
+    const hand = frame?.arms?.[side]?.hand?.[0];
+    const visible = ['shoulder', 'elbow', 'wrist'].every((name) => positions[name].position_m && positions[name].visibility >= 0.3);
+    return [side, {
+      state: visible ? 'tracking' : Object.values(positions).some((joint) => joint.position_m) ? 'partial' : 'unavailable',
+      confidence: visible ? Math.min(...Object.values(positions).map((joint) => joint.visibility)) : null,
+      joints: positions,
+      hand_image_normalized: hand && Number.isFinite(hand.x) && Number.isFinite(hand.y) ? { x: hand.x, y: hand.y } : null,
+    }];
+  }));
+  const ep = state.ep;
+  const robotArms = Object.fromEntries(R.ARMS.map((side) => {
+    const q = ep?.robot?.q?.[side];
+    const ee = q ? finitePoint(R.fk(side, q).ee) : null;
+    const phase = state.doing?.[side] || null;
+    const target = finitePoint(phase?.target);
+    const ik = target ? R.ik(side, target) : null;
+    return [side, {
+      state: q && ee ? (ep.done ? 'episode_complete' : 'simulating') : 'unavailable',
+      joint_names: ['shoulder_yaw', 'shoulder_pitch', 'elbow'],
+      joint_positions_rad: q ? q.map(Number) : null,
+      gripper: Number.isFinite(ep?.robot?.grip?.[side]) ? Number(ep.robot.grip[side]) : null,
+      end_effector_m: ee,
+      target_m: target,
+      task_phase: phase?.stage || (ep.done ? 'complete' : 'idle'),
+      target_cube: phase?.cube || null,
+      ik: ik ? { reachable: Boolean(ik.reachable), residual_m: Number(ik.err) } : { state: 'target_unavailable', reachable: null, residual_m: null },
+    }];
+  }));
+  return {
+    schema_version: 1,
+    sampled_at_utc: new Date().toISOString(),
+    source_timestamp_ms: now,
+    human_arm: {
+      state: frame ? (frame.arms && Object.values(joints).some((arm) => arm.state === 'tracking') ? 'tracking' : 'partial') : 'unavailable',
+      source: 'Code Red Studio MediaPipe webcam',
+      source_timestamp_ms: frame?.time ?? null,
+      coordinate_frame: { id: 'mediapipe_body_relative', units: 'm', origin: 'MediaPipe body-relative origin; axes rotated to the torso frame by the existing retargeter' },
+      joints,
+    },
+    g1_simulation: {
+      state: ep ? (ep.done ? 'episode_complete' : 'simulating') : 'unavailable',
+      source: 'Code Red Studio local fixed-base G1 simulation',
+      source_timestamp_s: ep?.world?.t ?? null,
+      coordinate_frame: { id: 'studio_g1_fixed_base', units: 'm', axes: '+X robot-left, +Y up, +Z forward' },
+      control_joint_model: 'three-joint arm abstraction used by the Studio simulation; not a physical or full 29-DoF joint report',
+      task_phase: ep?.done ? 'complete' : (Object.values(robotArms).map((arm) => arm.task_phase).find((phase) => !['idle', 'rest'].includes(phase)) || 'idle'),
+      arms: robotArms,
+    },
+  };
+}
+
+function publishSpatialTelemetry(now) {
+  if (state.telemetryInFlight || now - state.telemetryAt < 250) return;
+  state.telemetryAt = now;
+  state.telemetryInFlight = true;
+  fetch('http://127.0.0.1:8000/api/studio/spatial-telemetry', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(studioSpatialTelemetry(now)),
+  }).catch(() => { /* status remains unavailable when the H2R API is offline */ })
+    .finally(() => { state.telemetryInFlight = false; });
 }
 
 // One frame at a time: a new one is taken when the last answer is in, so the robot never follows old pictures.
@@ -170,6 +254,7 @@ function simLoop(now) {
   }
   if (state.viewer && ep) state.viewer.sync(ep);
   if (state.viewer) state.viewer.render();
+  publishSpatialTelemetry(now);
 }
 
 // ---- controls ----
@@ -218,6 +303,9 @@ function bind() {
   // a mouse click gives the focus back, so the next Space grips instead of pressing the button again; keyboard use keeps it
   const onClick = (id, run) => ($(id).onclick = (e) => { if (e.detail) e.currentTarget.blur(); run(); });
   for (const id of ['assist', 'mode']) $(id).onchange = () => $(id).blur();
+  $('show-coordinates').onchange = (event) => {
+    if (state.viewer) state.viewer.setCoordinateLabelsVisible(event.target.checked);
+  };
   onClick('webcam', useWebcam);
   onClick('calibrate', calibrate);
   onClick('layout', () => { state.seed += 1; newEpisode(); setStatus('New layout. Go!'); });
@@ -228,6 +316,7 @@ async function boot() {
   newEpisode();
   try {
     state.viewer = await CR.viewer.init($('sim'), { camera: [0, 1.68, 0.02], target: [0, 0.75, 0.3] }); // from above its head, looking the way it does: nothing hides the cubes, and left/right match your mirrored webcam
+    state.viewer.setCoordinateLabelsVisible($('show-coordinates').checked);
   } catch (err) {
     setStatus('3D view unavailable: ' + err.message);
   }

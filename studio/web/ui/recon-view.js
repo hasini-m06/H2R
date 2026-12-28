@@ -10,6 +10,22 @@
   const PALM = [0, 1, 5, 9, 13, 17], PALM_HALF = 0.011;
 
   const LIVE_Z = 0.3, TRAIL = 1500, SCREEN = 0.22; // SCREEN: m from the drawn camera to the picture it shows
+  const CUBE_IDS = { red: 'cube-01', blue: 'cube-02', yellow: 'cube-03', lime: 'cube-04' };
+  const finite = (v) => v !== null && v !== undefined && Number.isFinite(Number(v));
+  function tableXYZ(position) {
+    if (!position || !finite(position.x) || !finite(position.z)) return null;
+    const height = finite(position.h) ? Number(position.h) : finite(position.y) ? Number(position.y) - CR.world.TABLE.top : null;
+    return finite(height) ? { x: Number(position.x), y: -Number(position.z), z: Number(height) } : null;
+  }
+  function coordinateLines(color, position, uncertainty = null, source = 'RGB estimate', yaw = null) {
+    const id = CUBE_IDS[color] || `cube-${color}`;
+    const xyz = tableXYZ(position);
+    if (!xyz) return [id, 'XYZ unavailable', '', '', source];
+    const quality = [source, finite(yaw) ? `yaw ${(Number(yaw) * 180 / Math.PI).toFixed(0)}°` : null,
+      finite(uncertainty) ? `σZ ${Number(uncertainty).toFixed(3)} m` : null].filter(Boolean).join(' · ');
+    return [id, `X: ${xyz.x.toFixed(3)} m`, `Y: ${xyz.y.toFixed(3)} m`, `Z: ${xyz.z.toFixed(3)} m`,
+      quality];
+  }
 
   async function init(container) {
     const THREE = await import('three');
@@ -58,7 +74,61 @@
       return o;
     };
     const line = (pts, color, opacity = 1) => keep(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(p.x, p.y, p.z))), new THREE.LineBasicMaterial({ color, transparent: opacity < 1, opacity })));
-    let cubes = {}, ghosts = {}, rays = {}, hand = null, camPos = null, data = null, live = null;
+    let cubes = {}, ghosts = {}, rays = {}, labels = {}, hand = null, camPos = null, data = null, live = null, showXYZ = true;
+
+    function makeCoordinateLabel(color) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 96;
+      const ctx = canvas.getContext('2d');
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+      sprite.scale.set(0.19, 0.071, 1);
+      sprite.renderOrder = 20;
+      const marker = new THREE.Mesh(new THREE.SphereGeometry(0.004, 8, 6), new THREE.MeshBasicMaterial({ color: HEX[color] || 0xffffff, toneMapped: false }));
+      marker.renderOrder = 19;
+      keep(sprite); keep(marker);
+      return { canvas, ctx, texture, sprite, marker, color };
+    }
+
+    function updateCoordinateLabel(label, position, cubeSize, source, offsetZ = 0, uncertainty = null, yaw = null) {
+      const xyz = tableXYZ(position), valid = !!xyz;
+      label.sprite.userData.valid = label.marker.userData.valid = valid;
+      label.sprite.visible = label.marker.visible = showXYZ && valid;
+      if (!valid) return;
+      const y = finite(position.h) ? T.top + Number(position.h) : Number(position.y);
+      label.marker.position.set(Number(position.x), y + cubeSize / 2 + 0.006, Number(position.z) + offsetZ);
+      label.sprite.position.set(Number(position.x), y + cubeSize / 2 + 0.045, Number(position.z) + offsetZ);
+      const lines = coordinateLines(label.color, position, uncertainty, source, yaw), ctx = label.ctx;
+      ctx.clearRect(0, 0, label.canvas.width, label.canvas.height);
+      ctx.font = 'bold 15px monospace';
+      const idWidth = ctx.measureText(lines[0]).width;
+      ctx.font = '13px monospace';
+      const valuesWidth = Math.max(...lines.slice(1, 4).map((line) => ctx.measureText(line).width));
+      ctx.font = '9px monospace';
+      const qualityWidth = ctx.measureText(lines[4]).width;
+      const backingWidth = Math.min(label.canvas.width, Math.ceil(Math.max(idWidth, valuesWidth, qualityWidth) + 10));
+      ctx.fillStyle = 'rgba(8, 11, 11, 0.46)'; ctx.fillRect(0, 0, backingWidth, label.canvas.height);
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.9)'; ctx.shadowBlur = 3;
+      ctx.fillStyle = label.color === 'red' ? '#ff9a90' : label.color === 'blue' ? '#9cc4ff' : label.color === 'yellow' ? '#f7e18f' : '#b8f56c';
+      ctx.font = 'bold 15px monospace'; ctx.fillText(lines[0], 5, 17);
+      ctx.fillStyle = 'rgba(232, 240, 233, 0.92)'; ctx.font = '13px monospace';
+      ctx.fillText(lines[1], 5, 35); ctx.fillText(lines[2], 5, 51); ctx.fillText(lines[3], 5, 67);
+      ctx.font = '9px monospace'; ctx.fillStyle = 'rgba(170, 184, 176, 0.9)'; ctx.fillText(lines[4], 5, 84, 246);
+      label.texture.needsUpdate = true;
+    }
+
+    function setCoordinateVisibility(on) {
+      showXYZ = !!on;
+      for (const label of Object.values(labels)) {
+        label.sprite.visible = showXYZ && label.sprite.userData.valid === true;
+        label.marker.visible = showXYZ && label.marker.userData.valid === true;
+      }
+      if (live) for (const own of Object.values(live.cubes)) {
+        own.coord.sprite.visible = showXYZ && own.coord.sprite.userData.valid === true;
+        own.coord.marker.visible = showXYZ && own.coord.marker.userData.valid === true;
+      }
+    }
 
     function clear() {
       for (const o of dynamic) {
@@ -72,6 +142,7 @@
       cubes = {};
       ghosts = {};
       rays = {};
+      labels = {};
     }
 
     // Camera centre in the table frame: C = -[r1 r2 n]^T t.
@@ -108,6 +179,7 @@
         line(c.track.filter(Boolean), HEX[color], 0.55);
         cubes[color] = keep(new THREE.Mesh(new THREE.BoxGeometry(W.CUBE, W.CUBE, W.CUBE), mat(HEX[color])));
         rays[color] = line([camPos, camPos], HEX[color], 0.35);
+        labels[color] = makeCoordinateLabel(color);
         if (clip && clip.gt) ghosts[color] = keep(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W.CUBE, W.CUBE, W.CUBE)), new THREE.LineBasicMaterial({ color: 0xffffff })));
       }
       line(recon.hand.filter(Boolean), 0xe0aa87, 0.4);
@@ -121,10 +193,13 @@
         const p = c.track[k];
         cubes[color].visible = !!p;
         rays[color].visible = !!p;
+        labels[color].sprite.userData.valid = labels[color].marker.userData.valid = !!p;
         if (p) {
           cubes[color].position.set(p.x, p.y, p.z);
           rays[color].geometry.setFromPoints([new THREE.Vector3(camPos.x, camPos.y, camPos.z), new THREE.Vector3(p.x, p.y, p.z)]);
+          updateCoordinateLabel(labels[color], p, W.CUBE, clip ? 'synthetic RGB estimate' : 'RGB estimate');
         }
+        if (!p) labels[color].sprite.visible = labels[color].marker.visible = false;
         if (ghosts[color] && clip.gt[k]) {
           const g = clip.gt[k].cubes[color];
           ghosts[color].position.set(g.x, g.y, g.z);
@@ -239,11 +314,12 @@
           mesh: keep(shaded(new THREE.Mesh(new RoundedBoxGeometry(cube, cube, cube, 3, cube * 0.05), mat(PAPER[color], { transparent: true, roughness: 0.55 })))),
           rim: keep(new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(cube, cube, cube)), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.007, gapSize: 0.005, toneMapped: false }))).computeLineDistances(),
           ray: line([live.eye, live.eye], PAPER[color], 0.35), seen: keep(new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: PAPER[color], toneMapped: false }))),
-          guessed: keep(new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0x9aa5a0, dashSize: 0.008, gapSize: 0.006 }))), points: [], carried: false, found: true,
+          guessed: keep(new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0x9aa5a0, dashSize: 0.008, gapSize: 0.006 }))), points: [], carried: false, found: true, coord: makeCoordinateLabel(color),
         });
         const p = place(c.pos);
         for (const o of [own.mesh, own.rim]) { o.position.copy(p); o.rotation.y = -(c.yaw || 0); }
         own.hidden = c.stale;
+          updateCoordinateLabel(own.coord, c.pos, cube, c.stale ? 'RGB estimate · hidden' : c.source === 'table' ? 'RGB/table estimate' : 'RGB estimate', LIVE_Z, c.pos.sd, c.yaw);
         own.ray.geometry.setFromPoints([live.eye, p]);
         for (const l of [own.ray, own.seen, own.guessed]) l.frustumCulled = false;
         if (c.state === 'carried') {
@@ -269,6 +345,8 @@
         c.rim.visible = c.found && (c.hidden || over);
         c.rim.material.gapSize = c.hidden ? 0.005 : 0; // dashed only when guessed
         c.ray.visible = c.found && !c.hidden && !over;
+        c.coord.sprite.visible = showXYZ && c.found && c.coord.sprite.userData.valid === true;
+        c.coord.marker.visible = showXYZ && c.found && c.coord.marker.userData.valid === true;
       }
       for (const h of live.hands) { h.skin.transparent = over; h.skin.opacity = over ? 0.55 : 1; }
     }
@@ -282,7 +360,7 @@
     resize();
     addEventListener('resize', resize);
     return {
-      load, setFrame, loadLive, setLive, canvas: renderer.domElement,
+      load, setFrame, loadLive, setLive, setShowXYZ: setCoordinateVisibility, canvas: renderer.domElement,
       lookThroughVideo(on) { overVideo = on; },
       render() {
         controls.update();
@@ -301,5 +379,5 @@
     };
   }
 
-  CR.reconView = { init };
+  CR.reconView = { init, tableXYZ, coordinateLines };
 })();

@@ -48,6 +48,19 @@
       if (!c) continue;
       g.strokeStyle = CSS[color];
       g.strokeRect(c[0] * sx - 9, c[1] * sy - 9, 18, 18);
+      if ($('showXYZ').checked) {
+        const point = src.recon?.cubes?.[color]?.track?.[state.k];
+        const lines = CR.reconView.coordinateLines(color, point, null, src.kind === 'synthetic' ? 'synthetic RGB estimate' : 'RGB estimate', point?.yaw);
+        const x = Math.min(g.canvas.width - 138, Math.max(4, c[0] * sx + 14)), y = Math.max(25, c[1] * sy - 30);
+        g.font = 'bold 9px monospace'; const idWidth = g.measureText(lines[0]).width;
+        g.font = '9px monospace'; const valuesWidth = Math.max(...lines.slice(1, 4).map((line) => g.measureText(line).width));
+        g.font = '8px monospace'; const qualityWidth = g.measureText(lines[4] || 'RGB estimate').width;
+        g.fillStyle = 'rgba(8,11,11,.5)'; g.fillRect(x, y, Math.min(134, Math.ceil(Math.max(idWidth, valuesWidth, qualityWidth) + 8)), 60);
+        g.fillStyle = CSS[color]; g.font = 'bold 9px monospace'; g.fillText(lines[0], x + 4, y + 11);
+        g.fillStyle = '#e8f0e9'; g.font = '9px monospace';
+        g.fillText(lines[1], x + 4, y + 23); g.fillText(lines[2], x + 4, y + 35); g.fillText(lines[3], x + 4, y + 47);
+        g.fillStyle = '#aab8b0'; g.font = '8px monospace'; g.fillText(lines[4] || 'RGB estimate', x + 4, y + 57, 126);
+      }
     }
     g.strokeStyle = CSS.fid;
     for (const f of det.fiducials) g.strokeRect(f[0] * sx - 6, f[1] * sy - 6, 12, 12);
@@ -290,6 +303,18 @@
       const [u, v] = c.stale ? CR.lift3d.projectPoint(state.live.tracker.calAt(out), c.pos.x, c.pos.z, c.pos.h) : c.uv; // hidden: where it is guessed to be
       g.strokeRect(u * k - 14, v * k - 14, 28, 28);
       g.fillText(`${color} ${c.state}${c.stale ? ' (guessed)' : ''}`, u * k + 18, v * k + 4);
+      if ($('showXYZ').checked) {
+        const lines = CR.reconView.coordinateLines(color, c.pos, c.pos.sd, c.stale ? 'RGB estimate · hidden' : c.source === 'table' ? 'RGB/table estimate' : 'RGB estimate', c.yaw);
+        const x = Math.min(cv.width - 138, Math.max(4, u * k + 18)), y = Math.max(25, v * k - 27);
+        g.font = 'bold 9px monospace'; const idWidth = g.measureText(lines[0]).width;
+        g.font = '9px monospace'; const valuesWidth = Math.max(...lines.slice(1, 4).map((line) => g.measureText(line).width));
+        g.font = '8px monospace'; const qualityWidth = g.measureText(lines[4] || 'RGB estimate').width;
+        g.fillStyle = 'rgba(8,11,11,.5)'; g.fillRect(x, y, Math.min(134, Math.ceil(Math.max(idWidth, valuesWidth, qualityWidth) + 8)), 60);
+        g.fillStyle = CSS[color]; g.font = 'bold 9px monospace'; g.fillText(lines[0], x + 4, y + 11);
+        g.fillStyle = '#e8f0e9'; g.font = '9px monospace';
+        g.fillText(lines[1], x + 4, y + 23); g.fillText(lines[2], x + 4, y + 35); g.fillText(lines[3], x + 4, y + 47);
+        g.fillStyle = '#aab8b0'; g.font = '8px monospace'; g.fillText(lines[4] || 'RGB estimate', x + 4, y + 57, 126);
+      }
     }
     g.setLineDash([]);
     g.fillStyle = CSS.fid;
@@ -565,6 +590,7 @@
     $('repeatRun').onclick = () => { repeatRun(); if (state.exec) $('robot3d').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
     $('exportTrio').onclick = exportTrio;
     $('overVideo').onchange = (e) => views.recon && views.recon.lookThroughVideo(e.target.checked);
+    $('showXYZ').onchange = (e) => { if (views.recon) views.recon.setShowXYZ(e.target.checked); };
     $('exportRuns').onclick = exportRuns;
     $('processAll').onclick = processAll;
     $('exportDs').onclick = () => download(`h2r-dataset-${$('dsSource').value}.json`, new Blob([JSON.stringify(state.datasets[$('dsSource').value])], { type: 'application/json' }));
@@ -575,6 +601,7 @@
     for (const [key, id, init] of [['recon', 'recon3d', () => CR.reconView.init($('recon3d'))], ['robot', 'robot3d', () => CR.viewer.init($('robot3d'))]]) {
       try {
         views[key] = await init();
+        if (key === 'recon') views.recon.setShowXYZ($('showXYZ').checked);
       } catch (err) {
         $(id).append(Object.assign(document.createElement('p'), { textContent: '3D view unavailable (Three.js CDN or WebGL): ' + err.message }));
       }

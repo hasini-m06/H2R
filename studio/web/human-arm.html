@@ -15,6 +15,9 @@
   .grid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 16px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
   .card h2 { margin: 0 0 10px; font: 12px ui-monospace, monospace; letter-spacing: .16em; color: var(--dim); text-transform: uppercase; }
+  .sim-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .coordinate-toggle { display: flex; align-items: center; gap: 6px; white-space: nowrap; font: 11px ui-monospace, monospace; color: var(--dim); letter-spacing: .04em; }
+  .coordinate-toggle input { accent-color: var(--lime); margin: 0; }
   .stage { position: relative; background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 4 / 3; }
   .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); }
   #overlay { pointer-events: none; }
@@ -61,7 +64,7 @@
       </ol></details>
     </section>
     <section class="card">
-      <h2>G1 · seen from above its head (matches your mirrored webcam) · physics simulation</h2>
+      <div class="sim-heading"><h2>G1 · seen from above its head (matches your mirrored webcam) · physics simulation</h2><label class="coordinate-toggle"><input id="show-coordinates" type="checkbox" checked> Show XYZ labels</label></div>
       <div id="sim"></div>
       <div class="metrics">
         <div class="metric"><label>tracking</label><b id="m-track">—</b></div>
