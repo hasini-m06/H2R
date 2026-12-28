@@ -4,7 +4,7 @@ Dimensions and limits are illustrative software-test values only. They are not
 measurements or defaults for the physical acrylic arm.
 """
 from dataclasses import dataclass
-from h2r.robot.model import ArmGeometry, JointLimit, inverse_kinematics, forward_kinematics, UnreachableTarget
+from h2r.robot.model import ArmGeometry, JointLimit, inverse_kinematics, forward_kinematics
 from h2r.robot.trajectory import trapezoid
 
 @dataclass(frozen=True)

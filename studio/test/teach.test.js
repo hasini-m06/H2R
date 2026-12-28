@@ -53,18 +53,17 @@ function resample(pts, v) {
   return out;
 }
 
-// Scripted multi-task demo as landmark frames -> handSample list. Returns samples (and the carry arc length).
+// Scripted multi-task demo as landmark frames -> handSample list.
 function scriptDemo(world, colors, { speed = 0.3, side = 1, bulge = 0.25, seed = 7, flicker = null } = {}) {
   const r = CR.world.rng(seed), inv = toImage(), frames = [];
   const push = (p, pinch) => frames.push({ p, pinch });
-  let pos = { x: 0, z: 0.5 }, carry = 0;
+  let pos = { x: 0, z: 0.5 };
   for (const color of colors) {
     const cube = world.cubes.find((c) => c.color === color).pos, bin = CR.world.binFor(world, color);
     const target = { x: cube.x, z: cube.z };
     for (const p of resample([pos, target], 0.6)) push(p, 0.8);
     for (let i = 0; i < 9; i++) push(target, 0.2); // pinch dwell
     const path = resample(arc(target, bin, bulge, side), speed);
-    carry += path.length / FPS;
     for (const p of path) push(p, 0.2);
     for (let i = 0; i < 4; i++) push({ x: bin.x, z: bin.z }, 0.2);
     for (let i = 0; i < 9; i++) push({ x: bin.x, z: bin.z }, 0.8);

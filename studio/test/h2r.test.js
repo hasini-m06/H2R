@@ -24,14 +24,15 @@ test('H2R LIVE keeps the RGB/status path and adds a separate depth image plus op
   assert.equal((ui.match(/new WebSocket\(/g) || []).length, 1, 'only the existing status WebSocket is used');
 });
 
-test('Code Red demo navigation opens the simulation and exposes Vision + LiDAR as a separate view', () => {
+test('Code Red demo navigation opens the workspace hub and keeps Vision + LiDAR separate', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const root = path.join(__dirname, '..');
   const app = fs.readFileSync(path.join(root, 'app/main.js'), 'utf8');
   const nav = fs.readFileSync(path.join(root, 'web/ui/nav.js'), 'utf8');
   const sim = fs.readFileSync(path.join(root, 'web/simulation.html'), 'utf8');
-  assert.match(app, /win\.loadURL\(PAGES\.simulator\)/);
+  assert.match(app, /win\.loadURL\(PAGES\.workspaces\)/);
+  assert.match(app, /workspaces: 'app:\/\/code-red\/web\/workspaces\.html'/);
   assert.match(app, /Vision \+ LiDAR \(iPhone\)/);
   assert.match(app, /realArm: 'app:\/\/code-red\/web\/real-arm\.html'/);
   assert.match(app, /permission === 'serial'/);

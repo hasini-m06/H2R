@@ -198,8 +198,6 @@ def test_table_frame_and_bin_preview_routes_are_non_actuating_and_fail_closed():
     import copy
     from fastapi.testclient import TestClient
     from h2r.api import app as api
-    from h2r.vision.spatial import calibrate_table_frame
-    from h2r.vision.spatial import TableFrame
     h,w=120,160;fx=fy=120.;cx=w/2;cy=h/2
     yy,xx=np.mgrid[:h,:w]
     normal=np.array([0.2,0.,0.979795897]);normal/=np.linalg.norm(normal)

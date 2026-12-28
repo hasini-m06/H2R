@@ -26,7 +26,8 @@ function stageClip(dir, index) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, 'clip.json'), JSON.stringify(clip));
   fs.writeFileSync(path.join(dir, 'human_frames.rgb.gz'), rgb(humanFrames));
-  const { cal, ...processed } = recon; // cal holds the solver's matrices; calibration has the reported numbers
+  const processed = { ...recon }; // Calibration matrices are internal; report only calibration values.
+  delete processed.cal;
   fs.writeFileSync(path.join(dir, 'processed.json'), JSON.stringify(processed));
   fs.writeFileSync(path.join(dir, 'episode.json'), JSON.stringify(ep));
   if (ep.rows && ep.rows.length) {

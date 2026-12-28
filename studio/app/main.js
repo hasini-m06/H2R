@@ -7,7 +7,7 @@ const { runExport } = require('./dataset-export');
 const { resolveRepo } = require('./repo-files');
 
 const ROOT = path.resolve(__dirname, '..');
-const PAGES = { simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', realArm: 'app://code-red/web/real-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
+const PAGES = { workspaces: 'app://code-red/web/workspaces.html', simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', realArm: 'app://code-red/web/real-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -29,6 +29,7 @@ function menu(win) {
   const go = (url) => () => win.loadURL(url);
   return Menu.buildFromTemplate([
     { label: 'View', submenu: [
+      { label: 'Workspaces', accelerator: 'CmdOrCtrl+0', click: go(PAGES.workspaces) },
       { label: '1. Video (human-video pipeline)', accelerator: 'CmdOrCtrl+1', click: go(PAGES.pipeline) },
       { label: '2. 2D to 3D (body mocap)', accelerator: 'CmdOrCtrl+2', click: go(PAGES.mocap) },
       { label: '3. Robot (G1 simulator)', accelerator: 'CmdOrCtrl+3', click: go(PAGES.simulator) },
@@ -40,12 +41,15 @@ function menu(win) {
       { label: 'Dataset export (GR00T / Isaac Lab)', accelerator: 'CmdOrCtrl+8', click: go(PAGES.dataset) },
       { label: 'Desk arm (simulation copies your arm)', accelerator: 'CmdOrCtrl+9', click: go(PAGES.deskArm) },
       { label: 'Real arm (webcam mirroring + iPhone vision)', accelerator: 'CmdOrCtrl+Shift+9', click: go(PAGES.realArm) },
-      { label: 'Vision + LiDAR (iPhone)', accelerator: 'CmdOrCtrl+0', click: go(PAGES.h2r) },
+      { label: 'Vision + LiDAR (iPhone)', click: go(PAGES.h2r) },
       { type: 'separator' }, { role: 'reload' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' },
       { type: 'separator' }, { role: 'quit' },
     ] },
   ]);
 }
+
+// Open web links only; custom schemes must not start programs on this computer.
+const openOutside = (url) => { if (/^https?:\/\//i.test(url)) shell.openExternal(url); };
 
 function createWindow() {
   const win = new BrowserWindow({
@@ -53,12 +57,12 @@ function createWindow() {
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join(__dirname, 'preload.js') },
   });
   // links between the two views stay in the app; anything else opens in the system browser
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => {
-    if (!url.startsWith('app://code-red/')) { e.preventDefault(); shell.openExternal(url); }
+    if (!url.startsWith('app://code-red/')) { e.preventDefault(); openOutside(url); }
   });
   Menu.setApplicationMenu(menu(win));
-  win.loadURL(PAGES.simulator);
+  win.loadURL(PAGES.workspaces);
 }
 
 // Dataset view's "Generate dataset" button. One export at a time; only our own pages may start it.

@@ -20,7 +20,7 @@ import framework  # noqa: F401
 import framework.robots.mock  # noqa: F401  (registers the "mock" robot)
 from framework.models.mock import MockPolicy
 from framework.models.scripted import ScriptedReach
-from framework.registry import get_robot, get_task
+from framework.registry import get_task
 from framework.robots.g1_inspire import G1InspireAdapter
 from framework.robots.mock import MockRobotAdapter
 from framework.runtime.live import LiveController

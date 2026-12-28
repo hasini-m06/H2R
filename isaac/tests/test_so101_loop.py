@@ -41,6 +41,7 @@ train) mkdir -p "$TRAIN_OUT/checkpoint-$STEPS" ;;
 esac
 '''
 SMI = '#!/bin/sh\n[ -e "$RUN/serving" ] && echo 9000 || echo 100\n'
+DF = '#!/bin/sh\nprintf "Avail\\n100G\\n"\n'
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("flock"), "needs ffmpeg and flock")
@@ -53,7 +54,8 @@ class Loop(unittest.TestCase):
         (data / "ckpt/checkpoint-5000").mkdir(parents=True)
         (data / "mimic160.hdf5").write_text("x")
         bin_.mkdir()
-        for path, text in ((bin_ / "nvidia-smi", SMI), (bin_ / "conda", "#!/bin/sh\n"), (bin_ / "wide.sh", STUB)):
+        for path, text in ((bin_ / "nvidia-smi", SMI), (bin_ / "df", DF), (bin_ / "conda", "#!/bin/sh\n"),
+                           (bin_ / "wide.sh", STUB)):
             path.write_text(text)
             path.chmod(0o755)
         with socket.socket() as s:

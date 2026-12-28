@@ -16,16 +16,18 @@ test('overview and shared sidebar route to existing workspaces without opening s
   for (const token of ['Human Motion', 'Vision + LiDAR', 'Pick &amp; Sort', 'Dataset', 'Training', 'Evaluation', 'Rollouts']) {
     assert.ok(html.includes(token), `overview includes ${token}`);
   }
-  for (const token of ["'human-arm'", 'h2r#pick-sort', "['dataset'", 'results#h-status', 'results#h-scores', "'simulation'"]) {
+  for (const token of ["'human-arm'", "'h2r'", "'dataset'", "'simulation'"]) {
     assert.ok(nav.includes(token), `shared navigation includes ${token}`);
   }
-  assert.match(nav, /a\.target = '_self'/);
-  assert.match(nav, /location\.assign\(link\.href\)/);
-  assert.match(nav, /studio-pick-sort/);
+  for (const destination of ['human-arm.html', 'h2r.html', 'h2r.html?workspace=pick-sort', 'dataset.html', 'results.html#h-status',
+    'results.html#h-scores', 'simulation.html']) {
+    assert.ok(html.includes(`href="${destination}"`), `overview links to ${destination}`);
+  }
+  assert.match(nav, /a\.href = `\$\{page\}\.html`/);
   assert.match(html, /href="simulation\.html"[^>]*><span class="d-icon"[^>]*>▷<\/span><strong>Rollouts<\/strong>/);
   assert.doesNotMatch(script, /new WebSocket|new EventSource|getUserMedia|phone\/stream|\/ws(?:['"`])/);
   assert.match(main, /win\.loadURL\(PAGES\.workspaces\)/);
-  assert.match(main, /if \(permission === 'serial'\) return false/);
+  assert.match(main, /if \(permission === 'serial'\) return \/\^app:/);
 });
 
 test('every existing Studio page mounts the same responsive shell', () => {
@@ -33,7 +35,8 @@ test('every existing Studio page mounts the same responsive shell', () => {
     const page = fs.readFileSync(path.join(repo, 'studio/web', name), 'utf8');
     assert.match(page, /<script src="ui\/nav\.js"><\/script>/, `${name} mounts the shared shell`);
   }
-  assert.match(nav, /@media\(max-width:680px\)/);
+  assert.match(nav, /flex-wrap:wrap/);
+  assert.doesNotMatch(nav, /position:fixed/);
 });
 
 test('workspace evidence adapter exposes only the selected read-only evidence paths', () => {
