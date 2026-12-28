@@ -117,7 +117,29 @@ def test_cube_region_uses_actual_depth_and_keeps_dimension_claim_conservative():
     assert cube['table_position_mm']['z']==pytest.approx(0.,abs=1.)
     assert cube['depth_quality']['valid_samples']>100
     assert cube['visibility']['state']=='visible' and cube['visibility']['occlusion']=='unknown'
-    assert cube['dimensions']['status']=='unavailable'  # flat visible surface does not prove a full cube size
+    assert cube['dimensions']['status']=='partial_surface_estimate'  # visible extents only, unseen depth remains unavailable
+
+def test_experimental_cube_detector_requires_depth_and_two_frame_confirmation():
+    import cv2
+    frame=np.zeros((240,320,3),dtype=np.uint8)
+    cv2.rectangle(frame,(100,80),(150,130),(0,0,255),-1)
+    vision=CubeVision(min_area=200,detector_mode='experimental')
+    assert vision.process(frame).cubes==[]
+    depth=np.ones((240,320),dtype=np.float32)
+    depth[80:131,100:151]=0.8
+    confidence=np.full(depth.shape,2,dtype=np.uint8)
+    kwargs={'depth_m':depth,'depth_confidence':confidence,'intrinsics':(300.,300.,160.,120.),'T_world_camera':np.eye(4)}
+    assert vision.process(frame,**kwargs).cubes==[]
+    cube=vision.process(frame,**kwargs).cubes[0]
+    assert cube['class']=='cube' and cube['detector_mode']=='experimental'
+    assert cube['colour']=='red' and cube['depth_quality']['valid_samples']>=12
+    assert cube['surface_distance_mm']==pytest.approx(807.4,abs=2)
+    assert cube['camera_center_distance_mm'] is None
+
+def test_jpeg_decoder_rejects_truncated_frame():
+    from h2r.vision.pipeline import decode_jpeg
+    with pytest.raises(ValueError,match='incomplete JPEG'):
+        decode_jpeg(b'\xff\xd8truncated')
 
 def test_table_frame_and_bin_preview_routes_are_non_actuating_and_fail_closed():
     import copy

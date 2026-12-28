@@ -39,4 +39,4 @@ Do not pass table coordinates directly to robot IK until the robot-base transfor
 
 ## Physical actuation gate
 
-The dashboard is simulation/preview only. The Pi agent channel accepts status heartbeats only. The API does not expose a physical servo execution endpoint. The profile is uncommissioned and channel/pulse/link fields remain null. A software E-stop latch is not a physical emergency stop. A physical supply disconnect is required for hardware commissioning.
+The iPhone sensor and pick/sort preview do not actuate the robot. The updated Code Red Real arm page separately supports webcam mirroring through Electron Web Serial to a selected ESP32 port, using the `code-red-vortex/main` implementation without changing its command code. The `metal-arm` branch's Real arm controller/UI differs; it remains untouched and the two implementations have not been reconciled. No physical test was performed here. Follow the page's power-switch and pose-teaching instructions and verify matching firmware before use. The Pi agent and H2R API remain status/preview only; the H2R acrylic-arm profile and robot-base transform are still uncommissioned.

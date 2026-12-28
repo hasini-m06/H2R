@@ -197,6 +197,12 @@ Fumbling is gone, but the wrong cube is taken about as often as in the first ver
 
 **What is not proven.** Only the simulated model has been exercised. The USB link has been tested against a fake port, never a real arm. Joint limits, rod limits and the shoulder pivot height are placeholders until the real arm is measured, so calibrate before connecting; the first move is at full speed. Wrist tilt and twist are not copied, because the kit has no servos for them. The camera must be level, and depth from a single camera is the least accurate direction.
 
+## Real arm + robot-mounted iPhone
+
+The updated **Real arm** page uses the Code Red Vortex `main` webcam-follow page and its existing direct Web Serial path to the ESP32. The webcam stays the human-motion input. A separate iPhone pane reads the existing H2R RGB MJPEG, depth MJPEG, and status WebSocket; it shows cube overlays, frame-labelled coordinates, confidence, and only available observed-surface dimensions. Phone perception never calls the arm controller. Table XYZ and full cube dimensions remain unavailable unless the sensor data and operator calibration support them.
+
+The `metal-arm` branch contains a different Real arm controller/UI implementation. This integration uses the requested Code Red `main` version as-is and does not merge or modify the `metal-arm` version. The serial path and phone view have software tests only; no physical robot or ruler validation was performed here.
+
 ## Real pick-and-place data (not in git)
 
 `data/costar/` holds a 127 MB subset of the JHU CoSTAR Block Stacking Dataset (CC BY 4.0, see `data/costar/ATTRIBUTION.md`): 12 preview videos and 3 full episodes of a real robot picking and placing red, blue, yellow and green blocks, with RGB + depth frames, camera intrinsics, joint angles, gripper state and object poses. It is real robot data, not human video. `data/` is git-ignored because of its size; re-download from the Internet Archive if needed.

@@ -1,5 +1,5 @@
 from pathlib import Path
-import asyncio, json, time
+import asyncio, json, time, os
 from collections import deque
 from threading import Lock, RLock
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Request
@@ -19,7 +19,8 @@ from h2r.phone_protocol import decode_packet, decode_depth_payload
 ROOT=Path(__file__).resolve().parents[3]
 app=FastAPI(title='H2R Robotics API',version='0.3.0')
 app.add_middleware(CORSMiddleware,allow_origins=['app://code-red','http://localhost:5173','http://127.0.0.1:5173'],allow_methods=['GET','POST'],allow_headers=['*'])
-safety=SafetyState(); plan=SortPlan(); teleop=TeleopPipeline(); vision=CubeVision(); vision_lock=Lock(); simulation=SimulatedArm(); latest_phone_jpeg=b''; latest_phone_depth_jpeg=b''; latest_phone_depth_info={'available':False}; latest_phone_depth_preview_at=0.0; latest_phone_depth_frame_id=0; latest_phone_frame_id=0
+detector_mode=os.environ.get('H2R_VISION_DETECTOR','legacy').strip().lower()
+safety=SafetyState(); plan=SortPlan(); teleop=TeleopPipeline(); vision=CubeVision(detector_mode=detector_mode); vision_lock=Lock(); simulation=SimulatedArm(); latest_phone_jpeg=b''; latest_phone_depth_jpeg=b''; latest_phone_depth_info={'available':False}; latest_phone_depth_preview_at=0.0; latest_phone_depth_frame_id=0; latest_phone_frame_id=0
 table_frame: TableFrame | None=None
 bin_regions: dict[str,dict]= {}
 spatial_lock=RLock()
@@ -274,7 +275,7 @@ async def phone_stream():
                 yield b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '+str(len(frame)).encode()+b'\r\n\r\n'+frame+b'\r\n'
                 last_frame_id=frame_id
             await asyncio.sleep(.02)
-    return StreamingResponse(frames(),media_type='multipart/x-mixed-replace; boundary=frame')
+    return StreamingResponse(frames(),media_type='multipart/x-mixed-replace; boundary=frame',headers={'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','X-Accel-Buffering':'no'})
 
 @app.get('/api/phone/depth-stream')
 async def phone_depth_stream():
@@ -288,7 +289,7 @@ async def phone_depth_stream():
                 yield b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '+str(len(frame)).encode()+b'\r\n\r\n'+frame+b'\r\n'
                 last_frame_id=frame_id;last_sent_at=now
             await asyncio.sleep(.08)
-    return StreamingResponse(frames(),media_type='multipart/x-mixed-replace; boundary=frame')
+    return StreamingResponse(frames(),media_type='multipart/x-mixed-replace; boundary=frame',headers={'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','X-Accel-Buffering':'no'})
 
 def process_phone_frame(metadata, jpeg, depth_payload, *, include_depth=False, active_table_frame=None):
     depth_m,depth_confidence=decode_depth_payload(metadata,depth_payload)
@@ -354,7 +355,10 @@ async def phone_socket(ws: WebSocket):
                 # while it was being processed. The pending slot already contains
                 # only the newest frame; dropping every completed frame under load
                 # can starve the RGB MJPEG stream entirely.
-                latest_phone_jpeg=preview_jpeg
+                next_depth_jpeg=latest_phone_depth_jpeg
+                next_depth_info=latest_phone_depth_info
+                next_depth_preview_at=latest_phone_depth_preview_at
+                next_depth_frame_id=latest_phone_depth_frame_id
                 if depth_m is not None:
                     now=time.monotonic()
                     if now-latest_phone_depth_preview_at>=0.2:
@@ -362,14 +366,21 @@ async def phone_socket(ws: WebSocket):
                         with spatial_lock:
                             if table_frame is not active_table_frame:
                                 continue
-                        latest_phone_depth_jpeg=depth_preview or b''
-                        latest_phone_depth_info=depth_info
-                        latest_phone_depth_preview_at=now
-                        latest_phone_depth_frame_id+=1
+                        next_depth_jpeg=depth_preview or b''
+                        next_depth_info=depth_info
+                        next_depth_preview_at=now
+                        next_depth_frame_id+=1
                 else:
-                    latest_phone_depth_jpeg=b''
-                    latest_phone_depth_info={'available':False,'valid_pixels':0,'range_m':None,'confidence_counts':None}
+                    next_depth_jpeg=b''
+                    next_depth_info={'available':False,'valid_pixels':0,'range_m':None,'confidence_counts':None}
+                    next_depth_frame_id+=1
                 latest_phone_frame_id+=1
+                # Publish bytes only after awaited work, together with their IDs.
+                latest_phone_jpeg=preview_jpeg
+                latest_phone_depth_jpeg=next_depth_jpeg
+                latest_phone_depth_info=next_depth_info
+                latest_phone_depth_preview_at=next_depth_preview_at
+                latest_phone_depth_frame_id=next_depth_frame_id
                 latest['camera']={'state':'connected','width':result.width,'height':result.height,
                     'display_width':display_width,'display_height':display_height,'display_orientation':orientation,
                     'calibrated':result.calibrated,'source':'iPhone ARKit',

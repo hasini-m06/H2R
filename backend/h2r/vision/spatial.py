@@ -128,10 +128,13 @@ def _region_world_points(depth, confidence, intrinsics, transform, rgb_shape, po
     u_rgb = (xx[valid].astype(np.float64) + 0.5) / scale_x
     v_rgb = (yy[valid].astype(np.float64) + 0.5) / scale_y
     d = z[valid].astype(np.float64)
+    # ARKit camera coordinates are x-right, y-up, -z-forward. Keep this
+    # convention internally and expose a clearly named optical convention too.
     camera = np.column_stack(((u_rgb - cx) * d / fx, -(v_rgb - cy) * d / fy, -d))
     world = camera @ matrix[:3, :3].T + matrix[:3, 3]
     return {
         "world_points_m": world,
+        "camera_points_arkit_m": camera,
         "confidence_values": conf[valid].astype(np.float64),
         "valid_count": valid_count,
         "sampled_region_count": sampled_region,
@@ -234,8 +237,13 @@ def localize_rgb_region(depth, confidence, intrinsics, transform, rgb_shape, pol
     samples = _region_world_points(depth, confidence, intrinsics, transform, rgb_shape,
                                    polygon_rgb, min_confidence=min_confidence)
     points = samples["world_points_m"]
+    camera_points = samples["camera_points_arkit_m"]
+    # Surface point and distance are directly supported by valid depth samples.
+    camera_surface = np.median(camera_points, axis=0)
     result: dict[str, Any] = {
         "world_position_m": {axis: float(v) for axis, v in zip(("x", "y", "z"), np.median(points, axis=0))},
+        "camera_surface_arkit_m": {axis: float(v) for axis, v in zip(("x", "y", "z"), camera_surface)},
+        "surface_distance_m": float(np.median(np.linalg.norm(camera_points, axis=1))),
         "depth_quality": {"valid_samples": samples["valid_count"], "coverage": samples["coverage"],
                           "median_confidence_code": (float(np.nanmedian(samples["confidence_values"]))
                                                      if np.isfinite(samples["confidence_values"]).any() else None),
@@ -244,6 +252,16 @@ def localize_rgb_region(depth, confidence, intrinsics, transform, rgb_shape, pol
         "occlusion": "unknown",
         "dimensions": {"status": "unavailable", "reason": "a single visible surface region does not establish complete physical dimensions"},
     }
+    if samples["valid_count"] >= 30 and samples["coverage"] >= 0.6:
+        # Robust extents of observed camera-space points are useful as a partial
+        # silhouette measurement. They are not promoted to full object axes.
+        low, high = np.percentile(camera_points, [5, 95], axis=0)
+        extents = high - low
+        if np.all((extents[:2] >= 0.003) & (extents[:2] <= 0.5)):
+            result["dimensions"] = {"status": "partial_surface_estimate",
+                "width_camera_x_m": float(extents[0]), "height_camera_y_m": float(extents[1]),
+                "depth_camera_z_m": None, "confidence": float(samples["coverage"]),
+                "reason": "robust visible-surface extents only; full cube dimensions and unseen depth are unavailable"}
     if table_frame is not None:
         table = np.asarray([table_frame.world_to_table_m(point) for point in points])
         centre = np.median(table, axis=0)
@@ -275,9 +293,10 @@ def colorize_depth_jpeg(depth_m, confidence=None, *, max_width=480, quality=72):
     if values.size < 8:
         return None, {"available": False, "valid_pixels": int(values.size), "range_m": None,
                       "confidence_counts": None}
-    low, high = np.percentile(values, [5, 95]).astype(float)
-    if high - low < 1e-4:
-        high = low + 1e-4
+    # Fixed display scale prevents per-frame percentile changes from making a
+    # stationary scene flash between colors. Values outside this display range
+    # saturate; the sensor values and reported observed range remain untouched.
+    low, high = 0.15, 3.0
     gray = np.zeros(depth.shape, dtype=np.uint8)
     scaled = np.clip((depth[valid] - low) / (high - low), 0, 1)
     gray[valid] = np.asarray((1.0 - scaled) * 255, dtype=np.uint8)
@@ -295,5 +314,6 @@ def colorize_depth_jpeg(depth_m, confidence=None, *, max_width=480, quality=72):
                            "medium": int(np.count_nonzero(confidence_values == 1)),
                            "high": int(np.count_nonzero(confidence_values >= 2))}
     return encoded.tobytes(), {"available": True, "valid_pixels": int(values.size),
-                               "range_m": [float(low), float(high)], "confidence_counts": confidence_info,
+                               "range_m": [float(np.min(values)), float(np.max(values))],
+                               "display_range_m": [low, high], "confidence_counts": confidence_info,
                                "confidence_note": "preview includes valid positive depth at every confidence; coordinates still filter confidence"}

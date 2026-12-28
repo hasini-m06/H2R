@@ -214,10 +214,21 @@ function renderCubes(cubes, camera, bins = []) {
     const depth = cube.depth_quality?.median_confidence_code;
     const depthConfidence = document.createElement('span'); depthConfidence.textContent = `ARKit depth confidence code: ${finite(depth) ? Number(depth).toFixed(1) : 'N/A'} · valid samples ${cube.depth_quality?.valid_samples ?? 'N/A'}`; meta.append(depthConfidence);
     const visibility = document.createElement('span'); visibility.textContent = `Depth visibility: ${cube.visibility?.state || 'N/A'} · occlusion: ${cube.visibility?.occlusion || 'unknown'}`; meta.append(visibility);
-    const dimensions = cube.dimensions?.status === 'observed_surface_estimate'
+    const dimensions = cube.dimensions?.status === 'partial_surface_estimate'
+      ? `Partial visible-surface estimate X/Y: ${(cube.dimensions.width_camera_x_m * 1000).toFixed(0)} / ${(cube.dimensions.height_camera_y_m * 1000).toFixed(0)} mm · depth N/A`
+      : cube.dimensions?.status === 'observed_surface_estimate'
       ? `Observed surface extents X/Y/Z: ${(cube.dimensions.width_x_m * 1000).toFixed(0)} / ${(cube.dimensions.depth_y_m * 1000).toFixed(0)} / ${(cube.dimensions.height_extent_m * 1000).toFixed(0)} mm (not full object dimensions)`
       : `Physical dimensions: N/A${cube.dimensions?.reason ? ` · ${cube.dimensions.reason}` : ''}`;
     const dimensionsInfo = document.createElement('span'); dimensionsInfo.textContent = dimensions; meta.append(dimensionsInfo);
+    const distanceInfo = document.createElement('span');
+    distanceInfo.textContent = `Camera-to-centre distance: ${finite(cube.camera_center_distance_mm) ? `${Number(cube.camera_center_distance_mm).toFixed(0)} mm (estimated)` : 'N/A'} · visible surface distance: ${finite(cube.surface_distance_mm) ? `${Number(cube.surface_distance_mm).toFixed(0)} mm (measured depth)` : 'N/A'}`;
+    meta.append(distanceInfo);
+    const cameraSurface = cube.camera_surface_arkit_m;
+    const cameraInfo = document.createElement('span');
+    cameraInfo.textContent = cameraSurface && ['x', 'y', 'z'].every((axis) => finite(cameraSurface[axis]))
+      ? `Camera surface XYZ · X ${Number(cameraSurface.x * 1000).toFixed(0)} · Y ${Number(cameraSurface.y * 1000).toFixed(0)} · Z ${Number(cameraSurface.z * 1000).toFixed(0)} mm (ARKit camera axes)`
+      : 'Camera-space surface XYZ: N/A';
+    meta.append(cameraInfo);
     const pixelInfo = document.createElement('span'); pixelInfo.textContent = pixel ? `Image centre: ${pixel.map((n) => Number(n).toFixed(1)).join(', ')} px${hasBox ? ` · box ${width} × ${height} px` : ''}` : 'Image point: N/A'; meta.append(pixelInfo);
     const matchingBin = (bins || []).find((bin) => bin.colour && String(bin.colour).toLowerCase() === String(cube.colour).toLowerCase());
     const targetInfo = document.createElement('span');

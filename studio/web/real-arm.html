@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CODE RED // Real arm</title>
+<link rel="stylesheet" href="arm.css">
+<style>
+  :root { --bg:#0b0e10; --panel:#12171a; --line:#23302f; --ink:#e6ecea; --dim:#8fa19c; --cyan:#5ee6e6; --lime:#b8f56c; --warn:#f2cf5b; --bad:#ff6b5e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui,sans-serif; }
+  main { max-width:1560px; margin:0 auto; padding:24px 32px; }
+  .kicker { font:12px ui-monospace,monospace; letter-spacing:.18em; color:var(--dim); text-transform:uppercase; }
+  h1 { margin:4px 0 12px; font-size:30px; }
+  .notice { border:1px solid #5a4a1c; background:#1a170c; border-radius:8px; padding:10px 16px; margin-bottom:16px; }
+  .notice p { margin:4px 0 0; color:var(--dim); font-size:13px; }
+  .topbar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 16px; }
+  .topbar [role=status] { color:var(--dim); }
+  .workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(360px,1fr); gap:16px; align-items:start; }
+  .card { min-width:0; background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .card h2 { margin:0 0 10px; font:12px ui-monospace,monospace; letter-spacing:.16em; color:var(--dim); text-transform:uppercase; }
+  .stage { position:relative; background:#000; border-radius:6px; overflow:hidden; aspect-ratio:4/3; }
+  .stage video,.stage canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  #video { transform:scaleX(-1); }
+  #overlay { pointer-events:none; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
+  .mono,.phone-note { color:var(--dim); font:12px ui-monospace,monospace; }
+  .steps { margin:12px 0 0; padding-left:20px; color:var(--dim); font-size:13px; }
+  .steps li+li { margin-top:5px; }
+  .control-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr); gap:12px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:6px 5px; border-bottom:1px solid var(--line); vertical-align:middle; }
+  td:nth-child(2) { white-space:nowrap; }
+  td button { margin:2px; padding:5px 7px; }
+  #poses td:nth-child(2) { color:var(--dim); font:11px ui-monospace,monospace; }
+  .phone-card { margin-top:16px; }
+  .phone-head { display:flex; justify-content:space-between; gap:12px; align-items:start; flex-wrap:wrap; }
+  .phone-head p { max-width:720px; margin:0 0 10px; color:var(--dim); font-size:13px; }
+  .phone-status { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:4px 0 12px; }
+  .phone-status div { padding:8px; background:#0e1214; border:1px solid var(--line); border-radius:6px; color:var(--dim); font:11px ui-monospace,monospace; }
+  .phone-status b { display:block; margin-top:3px; color:var(--ink); }
+  .phone-grid { display:grid; grid-template-columns:minmax(0,1.7fr) minmax(250px,.8fr); gap:12px; align-items:start; }
+  .phone-pair { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(180px,.8fr); gap:10px; }
+  .phone-frame { position:relative; aspect-ratio:4/3; overflow:hidden; background:#050707; border:1px solid var(--line); border-radius:6px; }
+  .phone-frame img,.phone-frame svg { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .phone-frame svg { pointer-events:none; }
+  .phone-list { display:grid; gap:8px; max-height:420px; overflow:auto; }
+  .phone-cube { padding:9px; background:#0e1214; border:1px solid var(--line); border-left:3px solid var(--cube,#899690); border-radius:6px; color:var(--dim); font:11px/1.5 ui-monospace,monospace; }
+  .phone-cube b { color:var(--ink); font:600 13px system-ui,sans-serif; }
+  .phone-note { margin:8px 0; line-height:1.45; }
+  .phone-link { color:var(--cyan); }
+  button,select { background:#1b2326; color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:8px 12px; font:inherit; cursor:pointer; }
+  button.primary { background:var(--lime); color:#10140a; border-color:var(--lime); font-weight:600; }
+  button:disabled { opacity:.45; cursor:default; }
+  input[type=checkbox] { accent-color:var(--lime); }
+  #status,#arm-status { font-weight:600; color:var(--warn); }
+  @media(max-width:1080px) { .workspace { grid-template-columns:1fr; } }
+  @media(max-width:760px) { main { padding:18px 14px; } .control-grid,.phone-grid,.phone-pair { grid-template-columns:1fr; } .phone-status { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+</style>
+</head>
+<body>
+<main>
+  <div class="kicker">CODE RED · LIVE · REAL ARM + ROBOT-MOUNTED RGB-D</div>
+  <h1>Real arm</h1>
+  <div class="notice"><b>Two independent live inputs.</b><p>The webcam tracks the operator for the existing arm-follow controls. The robot-mounted iPhone supplies a separate RGB + LiDAR view for cube observation. Camera perception stays read-only and does not issue servo commands. Keep a hand on the servo power switch: the first powered movement can be fast, and “Servos off” makes the arm go limp.</p></div>
+  <div class="topbar"><button id="connect" class="primary">Connect arm</button><button id="off" disabled>Servos off (Esc)</button><span id="arm-status" role="status">Not connected.</span></div>
+
+  <div class="workspace">
+    <section class="card" aria-label="Human motion webcam">
+      <h2>Human motion · webcam</h2>
+      <div class="stage"><video id="video" muted playsinline></video><canvas id="overlay"></canvas></div>
+      <div class="row"><button id="cam">Use webcam</button><button id="neutral">Set this as straight ahead</button><span id="status" role="status">Webcam off</span></div>
+      <div class="row"><span>Left</span><meter id="side" min="-1" max="1" value="0" aria-label="left to right"></meter><span>Right</span></div>
+      <div class="row"><span>Down</span><meter id="lift" min="-1" max="1" value="0" aria-label="hand down to up"></meter><span>Up</span></div>
+      <p class="phone-note">Tracking uses the existing webcam pipeline. Tracking loss pauses the follow target; the iPhone stream remains independent.</p>
+    </section>
+
+    <section class="card" aria-label="Physical arm controls">
+      <h2>Physical arm · teach and follow</h2>
+      <div class="control-grid">
+        <div><h3 class="phone-note">Teach joint positions</h3><table id="joints"></table></div>
+        <div><h3 class="phone-note">Save poses</h3><table id="poses"></table></div>
+      </div>
+      <div class="row"><label>Speed <select id="speed"><option value="slow">Slow</option><option value="fast">Fast</option></select></label><label><input type="checkbox" id="flip"> Base turns the wrong way</label></div>
+      <div class="row"><button id="go" class="primary" disabled>Start following</button><button id="pause" disabled>Pause (Space)</button><button id="fold" disabled>Fold, then off</button></div>
+      <p class="phone-note">Follow readiness requires a webcam track and the existing taught poses. Keep an operator at the physical servo power switch during use.</p>
+    </section>
+  </div>
+
+  <section class="card phone-card" aria-label="Robot-mounted iPhone RGB and LiDAR">
+    <div class="phone-head"><div><h2>Robot-mounted iPhone · Vision + LiDAR</h2><p>Separate sensor feed for cube identity, colour, visible geometry, depth-derived measurements and coordinate frame. Values remain unavailable when the sensor payload does not support them.</p></div><a class="phone-link" href="h2r.html">Open full Vision + LiDAR workspace →</a></div>
+    <div class="phone-status"><div>iPhone stream<b id="iphone-stream-state">Waiting</b></div><div>ARKit tracking<b id="iphone-tracking-state">N/A</b></div><div>Depth samples<b id="iphone-depth-state">N/A</b></div><div>Coordinate frame<b id="iphone-frame-state">N/A</b></div></div>
+    <div class="phone-grid">
+      <div><div class="phone-pair">
+        <div><p class="phone-note">RGB · detected cube overlays</p><div class="phone-frame" id="iphone-rgb-frame"><img id="iphone-rgb" src="http://127.0.0.1:8000/api/phone/stream" alt="Robot-mounted iPhone RGB stream"><svg id="iphone-overlay" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg></div></div>
+        <div><p class="phone-note">Depth · sensor-derived, invalid pixels shown dark</p><div class="phone-frame"><img id="iphone-depth" src="http://127.0.0.1:8000/api/phone/depth-stream" alt="Robot-mounted iPhone ARKit scene depth"></div></div>
+      </div><p class="phone-note" id="iphone-depth-note">Waiting for sensor status.</p></div>
+      <div><p class="phone-note">Tracked cubes · observed measurements</p><div class="phone-list" id="iphone-cubes"><p class="phone-note">Waiting for detections.</p></div></div>
+    </div>
+    <p class="phone-note">Table XYZ and complete cube dimensions require valid depth plus measured table calibration. Until then, coordinates are labelled ARKit world/planar or N/A.</p>
+  </section>
+</main>
+<script src="core/arm-follow.js"></script>
+<script src="core/real-arm.js"></script>
+<script type="module" src="ui/real-arm.js"></script>
+<script type="module" src="ui/iphone-monitor.js"></script>
+<script src="ui/nav.js"></script>
+</body>
+</html>

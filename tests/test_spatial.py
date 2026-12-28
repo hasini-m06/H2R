@@ -92,6 +92,8 @@ def test_region_localization_reports_observed_surface_not_fabricated_dimensions(
     region = localize_rgb_region(depth, confidence, k, transform, shape,
                                  [[45, 35], [110, 35], [110, 90], [45, 90]], frame)
     assert region['depth_quality']['valid_samples'] > 100
+    assert region['surface_distance_m'] == pytest.approx(1.0, abs=0.02)
+    assert region['camera_surface_arkit_m']['z'] < 0
     assert region['table_position_m'] is not None
     assert region['visibility'] == 'visible'
     assert region['occlusion'] == 'unknown'
@@ -110,6 +112,9 @@ def test_depth_preview_is_sensor_derived_and_marks_invalid_pixels_black():
     assert info['available'] and info['valid_pixels'] == 98
     assert info['confidence_counts']['low'] == 1
     assert info['range_m'][0] <= info['range_m'][1]
+    assert info['display_range_m'] == [0.15, 3.0]
+    encoded2, info2 = colorize_depth_jpeg(np.full((10, 10), 1.2, dtype=np.float32), confidence)
+    assert encoded2 and info2['display_range_m'] == info['display_range_m']
     missing, missing_info = colorize_depth_jpeg(np.zeros((4, 4), dtype=np.float32))
     assert missing is None and not missing_info['available']
 

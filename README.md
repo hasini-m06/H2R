@@ -31,21 +31,21 @@ The original `studio/Start-CodeRed.bat` still launches CODE RED Studio by itself
 
 See [CODE RED VORTEX × H2R integration map](docs/CODE_RED_H2R_INTEGRATION_MAP.md) for source-to-destination mapping, preserved CODE RED features, runtime boundaries and remaining device validation.
 
-The H2R page displays the existing RGB preview alongside a colorized sensor-depth MJPEG view, cube detections, ARKit world points, and (after separate depth calibration) operator-table XYZ. The 3D table frame uses a fitted depth plane and operator-selected origin/+X/+Y anchors; it is independent of the legacy four-point planar homography. Operators can localize bin image regions from depth and request a read-only cube-to-bin preview. Physical robot reachability and execution remain disabled.
+The app opens the updated Code Red simulation workspace. The Real arm view keeps the Code Red webcam-follow and direct ESP32 serial controls, with a separate robot-mounted iPhone RGB-D monitor for cube detections and available coordinates/dimensions. Vision data never issues servo commands. The Vision + LiDAR view retains table calibration, bin localization, and read-only pick/sort preview. The 3D table frame uses a fitted depth plane and operator-selected origin/+X/+Y anchors, independent of the legacy planar homography.
 
 ## Sensor and coordinate contract
 
 - H2R1 remains `magic + metadata length + JSON + RGB JPEG + optional depth/confidence payload`.
 - Portrait-shaped phone RGB frames are rotated clockwise into a landscape **display copy** in the backend. Cube detection, depth arrays, intrinsics and world transforms continue to use the original raw sensor orientation. The visible overlay and calibration selections map to and from raw pixels.
 - ARKit world points are visible surface points in session-world metres. They are not cube centres or robot-base coordinates. The legacy homography yields planar XY millimetres. A distinct 3D operator table frame yields XYZ metres/mm after depth plane fitting and explicit axis anchors; both are kept separate from ARKit world coordinates and the robot base.
-- Depth display is a server-encoded visualization of current metric depth. It uses a per-frame 5th–95th percentile color range; black pixels indicate invalid or low-confidence depth. The displayed JPEG is not fed back into perception.
+- Depth display is a server-encoded visualization of current metric depth. It uses a per-frame 5th–95th percentile color range; black pixels indicate non-finite or non-positive depth. Positive low-confidence samples remain visible and are counted separately. The displayed JPEG is not fed back into perception.
 - Cube dimensions are reported only as observed surface extents when the RGB-D support passes minimum coverage checks; they are explicitly not treated as full object dimensions. Occlusion remains unknown.
 - Bin regions and table calibration live in memory for the current phone session, expire after ten minutes, and clear when the phone disconnects or the table frame is recalibrated. Bin position is the median of the operator-selected visible depth region, not a verified safe deposit pose.
 - The iOS project remains the existing `ios/PhoneSensor/PhoneSensor.xcodeproj`. The project was not modified for this integration.
 
 ## Physical safety
 
-Physical actuator execution remains disabled. Pi communication is status-only, the H2R API does not issue servo commands, and CODE RED Studio denies Electron Web Serial access. The original desk-arm simulation remains available. The table-frame calibration is a sensor/world presentation transform only; no robot-base or servo calibration values were introduced. The acrylic-arm profile remains uncommissioned. H2R sorting remains preview-only.
+The H2R API and iPhone perception path do not issue servo commands; pick/sort remains preview-only. The separate Code Red Real arm page can send webcam-follow commands directly over Electron Web Serial to a selected ESP32 port using the upstream Code Red main implementation. The `metal-arm` branch has a different Real arm controller/UI; those implementations have not been reconciled. Physical operation has not been verified in this integration. Keep the operator at the power switch and verify the matching firmware and saved poses before any physical run. Table-frame calibration is only a sensor/world presentation transform and does not establish a robot-base or servo calibration.
 
 See [H2R RGB-D spatial API](docs/H2R_RGBD_SPATIAL_API.md) for calibration steps, endpoint contracts, confidence gates, lifecycle and known limitations.
 

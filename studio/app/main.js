@@ -7,7 +7,7 @@ const { runExport } = require('./dataset-export');
 const { resolveRepo } = require('./repo-files');
 
 const ROOT = path.resolve(__dirname, '..');
-const PAGES = { workspaces: 'app://code-red/web/workspaces.html', simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
+const PAGES = { simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', realArm: 'app://code-red/web/real-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -29,8 +29,6 @@ function menu(win) {
   const go = (url) => () => win.loadURL(url);
   return Menu.buildFromTemplate([
     { label: 'View', submenu: [
-      { label: 'LIVE / LEARNING workspaces', accelerator: 'CmdOrCtrl+0', click: go(PAGES.workspaces) },
-      { type: 'separator' },
       { label: '1. Video (human-video pipeline)', accelerator: 'CmdOrCtrl+1', click: go(PAGES.pipeline) },
       { label: '2. 2D to 3D (body mocap)', accelerator: 'CmdOrCtrl+2', click: go(PAGES.mocap) },
       { label: '3. Robot (G1 simulator)', accelerator: 'CmdOrCtrl+3', click: go(PAGES.simulator) },
@@ -40,8 +38,9 @@ function menu(win) {
       { label: 'Teach by demonstration (mocap → skill → sim)', accelerator: 'CmdOrCtrl+6', click: go(PAGES.teach) },
       { label: 'Human arm (move the robot with your arms)', accelerator: 'CmdOrCtrl+7', click: go(PAGES.humanArm) },
       { label: 'Dataset export (GR00T / Isaac Lab)', accelerator: 'CmdOrCtrl+8', click: go(PAGES.dataset) },
-      { label: 'Desk arm (your arm moves the 4-servo kit)', click: go(PAGES.deskArm) },
-      { label: 'H2R sensors and workspace', accelerator: 'CmdOrCtrl+9', click: go(PAGES.h2r) },
+      { label: 'Desk arm (simulation copies your arm)', accelerator: 'CmdOrCtrl+9', click: go(PAGES.deskArm) },
+      { label: 'Real arm (webcam mirroring + iPhone vision)', accelerator: 'CmdOrCtrl+Shift+9', click: go(PAGES.realArm) },
+      { label: 'Vision + LiDAR (iPhone)', accelerator: 'CmdOrCtrl+0', click: go(PAGES.h2r) },
       { type: 'separator' }, { role: 'reload' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' },
       { type: 'separator' }, { role: 'quit' },
     ] },
@@ -59,7 +58,7 @@ function createWindow() {
     if (!url.startsWith('app://code-red/')) { e.preventDefault(); shell.openExternal(url); }
   });
   Menu.setApplicationMenu(menu(win));
-  win.loadURL(PAGES.workspaces);
+  win.loadURL(PAGES.simulator);
 }
 
 // Dataset view's "Generate dataset" button. One export at a time; only our own pages may start it.
@@ -72,12 +71,12 @@ ipcMain.handle('dataset:export', async (event) => {
   try { return await exporting; } finally { exporting = null; }
 });
 
-// Desk arm view's USB link (Web Serial): only our own pages may ask, and you pick the port when there are several.
+// Real arm view's USB link (Web Serial): only our app origin can ask, and you pick the port when there are several.
 async function choosePort(ports, webContents) {
   if (ports.length < 2) return ports.length ? ports[0].portId : ''; // '' = none: the page says so
   const { response } = await dialog.showMessageBox(BrowserWindow.fromWebContents(webContents), {
-    type: 'question', title: 'Desk arm', message: 'Which USB port is the arm on?',
-    detail: 'The Nano usually shows as CH340, USB Serial or Arduino.',
+    type: 'question', title: 'Real arm', message: 'Which USB port is the arm on?',
+    detail: 'The ESP32 usually shows as CP210x, CH340 or USB Serial.',
     buttons: [...ports.map((p) => (p.displayName ? `${p.portName}: ${p.displayName}` : p.portName)), 'Cancel'],
     defaultId: ports.length, cancelId: ports.length,
   });
@@ -86,13 +85,12 @@ async function choosePort(ports, webContents) {
 
 function allowSerial(ses) {
   ses.setPermissionCheckHandler((_wc, permission, origin) => {
-    // H2R's physical actuator boundary is not commissioned. Never grant Web Serial.
-    if (permission === 'serial') return false;
+    if (permission === 'serial') return /^app:\/\/code-red\/?$/.test(origin);
     return permission !== 'deprecated-sync-clipboard-read'; // everything else (camera too): Electron's own default
   });
   ses.on('select-serial-port', (event, ports, webContents, callback) => {
     event.preventDefault();
-    callback('');
+    choosePort(ports, webContents).then(callback, () => callback(''));
   });
 }
 

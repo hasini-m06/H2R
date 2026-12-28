@@ -24,6 +24,39 @@ test('H2R LIVE keeps the RGB/status path and adds a separate depth image plus op
   assert.equal((ui.match(/new WebSocket\(/g) || []).length, 1, 'only the existing status WebSocket is used');
 });
 
+test('Code Red demo navigation opens the simulation and exposes Vision + LiDAR as a separate view', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const app = fs.readFileSync(path.join(root, 'app/main.js'), 'utf8');
+  const nav = fs.readFileSync(path.join(root, 'web/ui/nav.js'), 'utf8');
+  const sim = fs.readFileSync(path.join(root, 'web/simulation.html'), 'utf8');
+  assert.match(app, /win\.loadURL\(PAGES\.simulator\)/);
+  assert.match(app, /Vision \+ LiDAR \(iPhone\)/);
+  assert.match(app, /realArm: 'app:\/\/code-red\/web\/real-arm\.html'/);
+  assert.match(app, /permission === 'serial'/);
+  assert.match(app, /choosePort\(ports, webContents\)\.then/);
+  assert.match(nav, /\['h2r', 'Vision \+ LiDAR'\]/);
+  assert.match(nav, /\['real-arm', 'Real arm'\]/);
+  assert.match(sim, /CODE RED simulation/);
+});
+
+test('Real arm keeps the Code Red webcam/servo flow and adds an independent iPhone RGB-D monitor', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'web/real-arm.html'), 'utf8');
+  const arm = fs.readFileSync(path.join(root, 'web/ui/real-arm.js'), 'utf8');
+  const monitor = fs.readFileSync(path.join(root, 'web/ui/iphone-monitor.js'), 'utf8');
+  assert.match(html, /id="video"/);
+  assert.match(html, /api\/phone\/stream/);
+  assert.match(html, /api\/phone\/depth-stream/);
+  assert.match(html, /ui\/iphone-monitor\.js/);
+  assert.match(arm, /arm\?\.wish\(command\)/);
+  assert.equal((monitor.match(/new WebSocket\(/g) || []).length, 1);
+  assert.doesNotMatch(monitor, /\.wish\(|\.jog\(|\/api\/servo|serial/);
+});
+
 test('calibration + lift round-trips a table point through the camera within 1 mm', () => {
   const cam = D.camera(), intr = H.intrinsics(D.IMG.w, D.IMG.h, D.IMG.f);
   const pix = D.FIDUCIALS.map((f) => cam.project({ x: f.x, y: CR.world.TABLE.top, z: f.z }).slice(0, 2));

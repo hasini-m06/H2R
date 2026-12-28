@@ -45,10 +45,9 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
       <div class="eyebrow">H2R-SORT · seeded kinematic sim · mock VLA policy</div>
       <h1>CODE RED simulation</h1>
     </div>
-<span class="pill" id="outcome">IDLE</span>
+    <span><a class="mono" href="results.html" style="color:var(--cyan);margin-right:12px">results →</a><a class="mono" href="pipeline.html" style="color:var(--cyan);margin-right:12px">human-video pipeline →</a><span class="pill" id="outcome">IDLE</span></span>
   </header>
-  <div class="notice"><b>SYNTHETIC SIMULATION.</b> Scripted mock policy, not Isaac Sim or NVIDIA GR00T. Scores describe simulated state.</div>
-  <details class="scope-details"><summary>Policy and robot model details</summary><p>This is a scripted <b>GR00T-N1.6-like mock</b>: it has a GR00T-style interface (observation dict in, 16×43 action chunk out, flow-style denoising), but no neural network. Robot model: Unitree G1 URDF and meshes, BSD-3-Clause, © Unitree Robotics (assets/g1/LICENSE). <span id="policy-card"></span></p></details>
+  <div class="notice"><b>SYNTHETIC SIMULATION.</b> This is not Isaac Sim and not NVIDIA GR00T. The policy is a scripted <b>GR00T-N1.6-like mock</b>: it has a GR00T-style interface (observation dict in, 16×43 action chunk out, flow-style denoising), but no neural network. Success rates are computed from simulated state. Robot model: Unitree G1 URDF and meshes, BSD-3-Clause, © Unitree Robotics (assets/g1/LICENSE). <span id="policy-card"></span></div>
 
   <div class="grid">
     <section class="card">
