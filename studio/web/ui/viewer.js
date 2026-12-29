@@ -333,7 +333,7 @@
     const setBase = (x, z) => robotRoot.position.set(x, 0, z);
     resize();
     addEventListener('resize', resize);
-    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone, setCoordinateLabelsVisible, setBase };
+    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone, setCoordinateLabelsVisible, setBase, setPose: poseG1 };
   }
 
   CR.viewer = { init };

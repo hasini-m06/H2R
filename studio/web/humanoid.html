@@ -46,6 +46,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
   <div id="hc-notice" class="notice"><b>Walking controller: not installed.</b> W/A/S/D move the robot's body across the floor. No legs are animated and nothing balances it. The organisers' validated G1 controller will plug into the slot in <code>core/humanoid-control.js</code>.</div>
   <section>
     <div class="viewer-head"><h2>Robot body · floor view</h2><span id="hc-status" class="viewer-toggle"></span></div>
+    <div class="viewer-head"><button id="hc-play" type="button">Play human walk (kinematic)</button> <span class="muted" id="hc-play-note">Joint angles from the retargeted walk clip. Legs and arms move; the robot is not balanced.</span></div>
     <div id="viewport"></div>
   </section>
 </main>
