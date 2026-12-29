@@ -40,6 +40,23 @@ H2R now launches from the original CODE RED VORTEX Electron Studio. The Studio's
 
 H2R's FastAPI service, H2R1 iPhone receiver, RGB/depth vision pipeline, workspace calibration and simulation-only robot state remain in `backend/`, `ios/` and `profiles/`. The new CODE RED-style H2R view reads those services from the Studio's **View → H2R sensors and workspace** menu or with **Ctrl+9**.
 
+## Tech stack
+
+Versions are pinned in [`versions.toml`](versions.toml) where they matter for a run.
+
+| Layer | Used for | Stack |
+|---|---|---|
+| **Backend** (`backend/`) | Phone protocol, vision, teleop, robot state API | Python 3.11–3.12 · FastAPI · Uvicorn · Pydantic · NumPy · SciPy · OpenCV (contrib, ArUco) · websockets · PyYAML · MediaPipe (optional tracking) |
+| **Hardware** | Real arm driver (optional extra) | Adafruit CircuitPython PCA9685 and motor drivers |
+| **Studio** (`studio/`) | Desktop app, G1 and desk-arm simulation, webcam and human-arm views | Electron 45.7 · Three.js 0.170 · MediaPipe Tasks Vision 0.10 · Node 20+ (CI on 22) · ESLint 9 |
+| **Phone** (`ios/`) | iPhone RGB and LiDAR depth sender | Swift · Xcode project (ARKit) |
+| **Frontend** (`frontend/`) | Previous browser dashboard, recovery path | React 18 · TypeScript 5.7 · Vite 6 · lucide-react |
+| **Isaac** (`isaac/`) | Simulation tasks, dataset and policy tooling | Isaac Sim 6.2.0 · Isaac Lab (pinned commit) · GR00T N1.6 · PyTorch 2.7.1 (CUDA 12.8) · Python 3.12 (GR00T env 3.10) |
+| **Framework** (`framework/`) | Pick-and-place, recording, tests | Python |
+| **CODE RED Finale** (`code-red-finale/`) | Video → 3D → G1 motion | FastAPI · Pinocchio (G1 IK) · OpenCV · MediaPipe · RGB MoCap, GEM-X and SMPL-X · SuperMimic on mjlab (MuJoCo) · three.js r160 viewer |
+| **Quality** | Tests and CI | pytest 8 · httpx · Ruff (CI lint) · GitHub Actions (`.github/workflows/`) |
+| **Delivery** | Containers and dev setup | Docker (`docker/`) · devcontainer · `codered.sh` / `codered.bat` launchers |
+
 ## Repository map
 
 | Path | What it is |
