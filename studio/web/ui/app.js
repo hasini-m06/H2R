@@ -129,7 +129,7 @@
     if (rec) setTimeout(() => rec.state === 'recording' && rec.stop(), 250);
   }
 
-  // Keyboard base drive: W/A/S/D move the G1 body, R returns it home. Only between episodes, and never while typing.
+  // Keyboard base drive: W/A/S/D move the G1 body, R returns it home. Ignored while typing. Sorting pauses while away.
   const base = { x: 0, z: 0 }, held = new Set();
   function updateBaseHint(note) {
     const el = $('base-hint');
