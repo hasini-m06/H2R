@@ -103,6 +103,19 @@
     return -meshPoints('left_ankle_roll_link').reduce((min, p) => Math.min(min, apply(L, p)[1]), Infinity);
   }
 
+  // Pelvis height that puts the lowest foot vertex on the floor for pose q (kinematic grounding, not balance).
+  let feetVerts = null;
+  function groundedPelvisY(q) {
+    const T = fk(q, 0), m = model();
+    feetVerts = feetVerts || ['left', 'right'].map((s) => [`${s}_ankle_roll_link`, meshPoints(`${s}_ankle_roll_link`)]);
+    let lo = Infinity;
+    for (const [link, pts] of feetVerts) {
+      const L = mul(T[link], m.M.urdf.links[link].origin);
+      for (const p of pts) lo = Math.min(lo, apply(L, p)[1]);
+    }
+    return -lo;
+  }
+
   const armNames = (side) => ARM_JOINTS.map((n) => `${side}_${n}_joint`);
   const graspPoint = (side, T) => apply(T[HAND_LINK[side]], GRASP_IN_PALM[side]);
 
@@ -441,6 +454,6 @@
     return placeSpheres(solids(side).filter((s) => FINGERS[s.part]), walk({ [hand]: T[hand] }, hand, q));
   }
 
-  CR.g1 = { MOTION, createArms, clearance, STANCE, GRASP_IN_PALM, model, stanceQ, fk, solveArm, handQ, openHand, fingerSpheres, armSpheres, shoulder, graspPoint, armNames, apply };
+  CR.g1 = { MOTION, createArms, clearance, STANCE, GRASP_IN_PALM, model, stanceQ, fk, solveArm, handQ, openHand, fingerSpheres, armSpheres, shoulder, graspPoint, armNames, apply, groundedPelvisY };
   if (typeof module !== 'undefined') module.exports = CR;
 })();

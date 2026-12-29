@@ -62,12 +62,14 @@
     const top = box(T.maxX - T.minX, 0.04, T.maxZ - T.minZ, 0x6b5a45);
     top.material = new THREE.MeshStandardMaterial({ color: 0x6b5a45, roughness: 0.62 }); // matte wood-tone top
     top.position.set(0, T.top - 0.02, (T.minZ + T.maxZ) / 2);
+    const tableParts = [top];
     const steel = new THREE.MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.35, metalness: 0.9 });
     for (const lx of [T.minX + 0.03, T.maxX - 0.03]) for (const lz of [T.minZ + 0.03, T.maxZ - 0.03]) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, T.top - 0.04, 16), steel);
       leg.position.set(lx, (T.top - 0.04) / 2, lz);
       leg.castShadow = true;
       scene.add(leg);
+      tableParts.push(leg);
     }
 
     // Unitree G1 (29 DoF + 5-finger Inspire hands) built from its URDF meshes (assets/g1, BSD-3, Unitree Robotics).
@@ -111,8 +113,8 @@
       linkMeshes.push({ link, mesh, origin: G.model().M.urdf.links[link].origin });
     }
     const M4 = new THREE.Matrix4(), O4 = new THREE.Matrix4();
-    function poseG1(q) {
-      const T = G.fk(q);
+    function poseG1(q, pelvisY) {
+      const T = G.fk(q, pelvisY);
       for (const { link, mesh, origin } of linkMeshes) {
         M4.set(...T[link]);
         O4.set(...origin);
@@ -333,7 +335,9 @@
     const setBase = (x, z) => robotRoot.position.set(x, 0, z);
     resize();
     addEventListener('resize', resize);
-    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone, setCoordinateLabelsVisible, setBase, setPose: poseG1 };
+    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone, setCoordinateLabelsVisible, setBase, setPose: poseG1,
+      setCamera: (pos, target) => { camera.position.set(...pos); controls.target.set(...target); controls.update(); },
+      setTableVisible: (on) => tableParts.forEach((p) => { p.visible = !!on; }) };
   }
 
   CR.viewer = { init };
