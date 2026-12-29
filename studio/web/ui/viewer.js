@@ -98,13 +98,16 @@
       g.setIndex(new THREE.BufferAttribute(new Uint16Array(b64(GM.meshes[name].i)), 1));
       return (geoCache[name] = toCreasedNormals(g, CREASE));
     }
+    // All G1 links hang under one root, so the keyboard base drive can move the whole body (core/base-drive.js).
+    const robotRoot = new THREE.Group();
+    scene.add(robotRoot);
     const linkMeshes = [];
     for (const [link, vis] of Object.entries(GM.urdf.links)) {
       if (!vis) continue;
       const mesh = new THREE.Mesh(geometry(vis.mesh), partMaterial(link));
       mesh.matrixAutoUpdate = false;
       mesh.castShadow = mesh.receiveShadow = true;
-      scene.add(mesh);
+      robotRoot.add(mesh);
       linkMeshes.push({ link, mesh, origin: G.model().M.urdf.links[link].origin });
     }
     const M4 = new THREE.Matrix4(), O4 = new THREE.Matrix4();
@@ -325,9 +328,12 @@
       return p ? { x: p.x, z: p.z } : null;
     }
     const setOrbit = (on) => (controls.enabled = !!on);
+    // Moves the G1 body on the floor (metres from its start position). Only the body moves: cubes, bins and the
+    // table stay in the fixed sort frame, which is why a run is refused while the base is away from home.
+    const setBase = (x, z) => robotRoot.position.set(x, 0, z);
     resize();
     addEventListener('resize', resize);
-    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone, setCoordinateLabelsVisible };
+    return { sync, render, canvas: renderer.domElement, pickCube, tablePoint, setOrbit, setLook, showZone, setCoordinateLabelsVisible, setBase };
   }
 
   CR.viewer = { init };

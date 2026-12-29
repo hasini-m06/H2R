@@ -29,6 +29,7 @@
 
   // opts defaults to the current UI settings; batch-row replays pass the batch's own settings.
   function startEpisode(seed, opts = options()) {
+    if (!CR.baseDrive.atHome(base)) { updateBaseHint('Return the base first (press R): sorting needs the robot at its start position.'); return; }
     if (state.recorder && state.recorder.state === 'recording') state.recorder.stop();
     state.ep = CR.runner.createEpisode(seed, opts);
     state.start = [seed, opts];
@@ -128,12 +129,38 @@
     if (rec) setTimeout(() => rec.state === 'recording' && rec.stop(), 250);
   }
 
+  // Keyboard base drive: W/A/S/D move the G1 body, R returns it home. Only between episodes, and never while typing.
+  const base = { x: 0, z: 0 }, held = new Set();
+  function updateBaseHint(note) {
+    const el = $('base-hint');
+    const away = !CR.baseDrive.atHome(base) && state.ep && !state.ep.done;
+    if (el) el.textContent = note || (away ? 'Base away: sorting is paused. Press R to return home.'
+      : `Base x ${base.x.toFixed(2)} m · z ${base.z.toFixed(2)} m · W/A/S/D move the robot · R returns it home`);
+  }
+  function setBase(x, z) {
+    base.x = x; base.z = z;
+    if (state.viewer) state.viewer.setBase(x, z);
+    updateBaseHint();
+  }
+  const typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  addEventListener('keydown', (e) => {
+    if (typing(e)) return;
+    if (CR.baseDrive.KEYS[e.code]) { held.add(e.code); e.preventDefault(); return; }
+    if (e.code === CR.baseDrive.RESET_KEY && !e.repeat) setBase(0, 0);
+  });
+  addEventListener('keyup', (e) => held.delete(e.code));
+  addEventListener('blur', () => held.clear());
+
   function frame(now) {
     requestAnimationFrame(frame);
     const ep = state.ep;
     const dt = Math.min(0.1, (now - (state.last || now)) / 1000);
+    if (state.viewer && held.size) {
+      const next = CR.baseDrive.step(base, held, dt);
+      if (next.x !== base.x || next.z !== base.z) setBase(next.x, next.z);
+    }
     state.last = now;
-    if (ep && state.running) {
+    if (ep && state.running && CR.baseDrive.atHome(base)) { // physics only ever runs with the robot at its start position
       state.acc += dt * state.speed;
       let n = 0;
       while (state.acc >= DT && !ep.done && n++ < MAX_STEPS_PER_FRAME) {

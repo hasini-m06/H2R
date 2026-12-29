@@ -52,7 +52,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
 
   <div class="grid">
     <section class="card">
-      <div class="viewer-head"><h2>World · orbit to inspect · cyan → lime = denoise steps of the current action chunk</h2><label class="viewer-toggle"><input id="show-coordinates" type="checkbox" checked> Show XYZ labels</label></div>
+      <div class="viewer-head"><h2>World · orbit to inspect · cyan → lime = denoise steps of the current action chunk</h2><span id="base-hint" class="viewer-toggle">Base x 0.00 m · z 0.00 m · W/A/S/D move the robot · R returns it home</span><label class="viewer-toggle"><input id="show-coordinates" type="checkbox" checked> Show XYZ labels</label></div>
       <div id="viewport"><div class="overlay">phase <span id="m-phase">—</span> · task <span id="m-task">—</span></div></div>
     </section>
 
@@ -148,6 +148,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
 <script src="core/physics-grasp.js"></script>
 <script src="core/world.js"></script>
 <script src="core/robot.js"></script>
+<script src="core/base-drive.js"></script>
 <script src="core/fake-groot.js"></script>
 <script src="core/runner.js"></script>
 <script src="core/interact.js"></script>
