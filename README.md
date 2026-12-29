@@ -1,4 +1,40 @@
-# H2R × CODE RED VORTEX
+<h1 align="center">H2R × CODE RED VORTEX</h1>
+
+<p align="center">
+  <b>Human-to-robot teleoperation and vision sorting, watched by an iPhone and a laptop webcam.</b><br/>
+  Plus <b>CODE RED Finale</b>: a 2D video of a person in, a Unitree G1 motion out.
+</p>
+
+<p align="center">
+  <a href="https://github.com/hasini-m06/H2R/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/hasini-m06/H2R/actions/workflows/ci.yml/badge.svg"></a>
+  <img alt="Python 3.11 | 3.12" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-blue">
+  <img alt="Electron" src="https://img.shields.io/badge/studio-Electron%20%2B%20Three.js-47848f">
+  <img alt="License Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-green">
+</p>
+
+```mermaid
+flowchart LR
+    phone["iPhone H2R1 app<br/>RGB + LiDAR depth"] -- "/ws/phone" --> api["H2R API<br/>FastAPI · :8000"]
+    api --> studio["CODE RED Studio<br/>Electron · Three.js"]
+    cam["Laptop webcam"] --> studio
+    studio -- "simulated arm" --> sim["G1 and desk-arm simulation"]
+    studio -- "Real arm view · Web Serial" --> esp["ESP32 servo arm"]
+    video["RGB video"] --> finale["code-red-finale<br/>mocap → G1 retarget → SuperMimic"]
+```
+
+## Start here
+
+| I want to… | Go to |
+|---|---|
+| Run the whole thing on Windows | [Run the integrated application](#run-the-integrated-application-on-windows) |
+| Turn a video into a G1 motion | [CODE RED Finale](#code-red-finale-2d-video--3d-g1-motion) |
+| See how the parts connect | [Integration map](docs/CODE_RED_H2R_INTEGRATION_MAP.md) |
+| Check the sensor and API contracts | [Sensor and coordinate contract](#sensor-and-coordinate-contract) · [RGB-D spatial API](docs/H2R_RGBD_SPATIAL_API.md) |
+| Know what changed | [CHANGELOG](CHANGELOG.md) |
+| Contribute or report a security issue | [CONTRIBUTING](CONTRIBUTING.md) · [SECURITY](SECURITY.md) |
+| Check licences | [LICENSE](LICENSE) · [THIRD_PARTY](THIRD_PARTY.md) |
+
+## About
 
 H2R now launches from the original CODE RED VORTEX Electron Studio. The Studio's desktop application, Three.js G1 simulation, human-video pipeline, mocap, teach-by-demonstration, human-arm, dataset, results and desk-arm simulation source remain in their original `studio/` structure. The original `framework/`, `isaac/`, tools, assets and documentation are also present.
 
@@ -99,3 +135,7 @@ npm run lint --prefix studio
 The Python test suite uses software/synthetic fixtures. Testing the actual iPhone orientation, RGB/depth relationship and reconnect behavior still requires an iPhone and the Xcode-built app. No physical-device validation is claimed.
 
 `frontend/` is retained as the previous browser dashboard and recovery path, but it is no longer the H2R launch application.
+
+---
+
+<sub>Licensed under Apache-2.0 (see [LICENSE](LICENSE)). Third-party components and their licences: [THIRD_PARTY.md](THIRD_PARTY.md). Built on CODE RED VORTEX, Isaac Lab, GR00T, MediaPipe, three.js and SuperMimic.</sub>
