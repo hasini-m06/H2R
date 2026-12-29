@@ -1,4 +1,4 @@
-# CODE RED Finale: 2D video → 3D motion → Unitree G1
+# 2D to 3D Pipeline: 2D video → 3D motion → Unitree G1
 
 Takes an ordinary RGB video of a person and turns it into a 3D human motion, retargets that motion to the Unitree G1, and (optionally) trains a SuperMimic tracking policy on it and plays it back in physics.
 
@@ -25,7 +25,7 @@ Nothing here is claimed as finished. Each stage writes its own state into the cl
 Python 3.11, with `fastapi`, `uvicorn`, `numpy`, `scipy`, `opencv-python`, and `pinocchio` installed, and `ffmpeg` and `ffprobe` on `PATH`.
 
 ```bash
-cd code-red-finale
+cd 2d-to-3d-pipeline
 python -m finale.server        # serves http://127.0.0.1:8765
 ```
 
@@ -34,7 +34,7 @@ Upload a video on the page. Clips and their outputs go under `data/clips/` (crea
 ## Tests
 
 ```bash
-cd code-red-finale
+cd 2d-to-3d-pipeline
 python -m pytest
 ```
 

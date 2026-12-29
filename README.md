@@ -2,7 +2,7 @@
 
 <p align="center">
   <b>Human-to-robot teleoperation and vision sorting, watched by an iPhone and a laptop webcam.</b><br/>
-  Plus <b>CODE RED Finale</b>: a 2D video of a person in, a Unitree G1 motion out.
+  Plus <b>2D to 3D Pipeline</b>: a 2D video of a person in, a Unitree G1 motion out.
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@ flowchart LR
     cam["Laptop webcam"] --> studio
     studio -- "simulated arm" --> sim["G1 and desk-arm simulation"]
     studio -- "Real arm view · Web Serial" --> esp["ESP32 servo arm"]
-    video["RGB video"] --> finale["code-red-finale<br/>mocap → G1 retarget → SuperMimic"]
+    video["RGB video"] --> finale["2d-to-3d-pipeline<br/>mocap → G1 retarget → SuperMimic"]
 ```
 
 ## Start here
@@ -27,7 +27,7 @@ flowchart LR
 | I want to… | Go to |
 |---|---|
 | Run the whole thing on Windows | [Run the integrated application](#run-the-integrated-application-on-windows) |
-| Turn a video into a G1 motion | [CODE RED Finale](#code-red-finale-2d-video--3d-g1-motion) |
+| Turn a video into a G1 motion | [2D to 3D Pipeline](#2d-to-3d-pipeline-video--3d-g1-motion) |
 | See how the parts connect | [Integration map](docs/CODE_RED_H2R_INTEGRATION_MAP.md) |
 | Check the sensor and API contracts | [Sensor and coordinate contract](#sensor-and-coordinate-contract) · [RGB-D spatial API](docs/H2R_RGBD_SPATIAL_API.md) |
 | Know what changed | [CHANGELOG](CHANGELOG.md) |
@@ -53,7 +53,7 @@ Versions are pinned in [`versions.toml`](versions.toml) where they matter for a 
 | **Frontend** (`frontend/`) | Previous browser dashboard, recovery path | React 18 · TypeScript 5.7 · Vite 6 · lucide-react |
 | **Isaac** (`isaac/`) | Simulation tasks, dataset and policy tooling | Isaac Sim 6.2.0 · Isaac Lab (pinned commit) · GR00T N1.6 · PyTorch 2.7.1 (CUDA 12.8) · Python 3.12 (GR00T env 3.10) |
 | **Framework** (`framework/`) | Pick-and-place, recording, tests | Python |
-| **CODE RED Finale** (`code-red-finale/`) | Video → 3D → G1 motion | FastAPI · Pinocchio (G1 IK) · OpenCV · MediaPipe · RGB MoCap, GEM-X and SMPL-X · SuperMimic on mjlab (MuJoCo) · three.js r160 viewer |
+| **2D to 3D Pipeline** (`2d-to-3d-pipeline/`) | Video → 3D → G1 motion | FastAPI · Pinocchio (G1 IK) · OpenCV · MediaPipe · RGB MoCap, GEM-X and SMPL-X · SuperMimic on mjlab (MuJoCo) · three.js r160 viewer |
 | **Quality** | Tests and CI | pytest 8 · httpx · Ruff (CI lint) · GitHub Actions (`.github/workflows/`) |
 | **Delivery** | Containers and dev setup | Docker (`docker/`) · devcontainer · `codered.sh` / `codered.bat` launchers |
 
@@ -67,7 +67,7 @@ Versions are pinned in [`versions.toml`](versions.toml) where they matter for a 
 | `frontend/` | Vite and TypeScript frontend |
 | `isaac/` | Isaac Sim and Isaac Lab tasks, GR00T tooling, CPU-only CI tests |
 | `framework/` | CODE RED VORTEX Python framework: pick-and-place, recording, tests |
-| `code-red-finale/` | 2D video → 3D G1 motion pipeline, with its own README and tests |
+| `2d-to-3d-pipeline/` | 2D video → 3D G1 motion pipeline, with its own README and tests |
 | `profiles/` | Robot profiles (YAML) |
 | `tests/` | H2R backend tests (`pytest`, configured in `pyproject.toml`) |
 | `tools/` | Showcase scripts |
@@ -100,17 +100,17 @@ Branches: `main` is the integrated line. Feature work goes on its own branch and
 
 The original `studio/Start-CodeRed.bat` still launches CODE RED Studio by itself. Use root `codered.bat` for the integrated H2R API + Studio workflow.
 
-## CODE RED Finale: 2D video → 3D G1 motion
+## 2D to 3D Pipeline: video → 3D G1 motion
 
-`code-red-finale/` turns an RGB video of a person into a 3D motion, retargets it to the Unitree G1, and (optionally) trains a SuperMimic tracking policy on it. It is a separate app from the Studio, with its own tests, and it calls the Studio, Isaac and framework code in this repo by path.
+`2d-to-3d-pipeline/` turns an RGB video of a person into a 3D motion, retargets it to the Unitree G1, and (optionally) trains a SuperMimic tracking policy on it. It is a separate app from the Studio, with its own tests, and it calls the Studio, Isaac and framework code in this repo by path.
 
 ```bash
-cd code-red-finale
+cd 2d-to-3d-pipeline
 python -m finale.server        # http://127.0.0.1:8765
 python -m pytest               # 42 passed, 1 skipped without local data
 ```
 
-Which stages run end to end, and the external installs they need (RGB MoCap, GEM-X, SuperMimic, SMPL-X), are listed in [`code-red-finale/README.md`](code-red-finale/README.md).
+Which stages run end to end, and the external installs they need (RGB MoCap, GEM-X, SuperMimic, SMPL-X), are listed in [`2d-to-3d-pipeline/README.md`](2d-to-3d-pipeline/README.md).
 
 ## Integration map
 

@@ -4,7 +4,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions: [Sem
 
 ## [Unreleased]
 ### Added
-- CODE RED Finale (`code-red-finale/`): 2D video → 3D keypoints (RGB MoCap, GEM-X or MediaPipe) → G1 retarget (IK v1) → optional SuperMimic training and physics rollout, in a web app on port 8765. Has its own pytest suite. Stages that are not built yet are listed in its README.
+- 2D to 3D Pipeline (`2d-to-3d-pipeline/`): 2D video → 3D keypoints (RGB MoCap, GEM-X or MediaPipe) → G1 retarget (IK v1) → optional SuperMimic training and physics rollout, in a web app on port 8765. Has its own pytest suite. Stages that are not built yet are listed in its README.
 - Studio: live 2D → 3D in the pipeline view, from a webcam or a recording, calibrated by clicking a sheet or a paper zone.
 - Studio: Desk arm view (Ctrl+7). A 3D model of a 4-servo desk arm follows your right arm from the webcam, with range training and manual sliders. It can also drive the real arm over USB, but that is untested on hardware: only the simulated model has been exercised, and joint limits and pivot height are placeholders. Wrist tilt and twist are not copied.
 - Studio: the desk arm's servos now have real speed limits and carry weight (estimated, not measured on the kit), and there are cubes and bins to sort, with optional grab assist. The base turns 180 degrees. Tracking runs in a worker, on the graphics chip when there is one.

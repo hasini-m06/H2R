@@ -1,4 +1,4 @@
-// CODE RED Finale console: upload, clip list with live status, pipeline rail, quality gates,
+// 2D to 3D Pipeline console: upload, clip list with live status, pipeline rail, quality gates,
 // and a rotatable 3D reconstruction. Talks only to the endpoints in finale/server.py.
 const $ = (id) => document.getElementById(id);
 const STAGES = [

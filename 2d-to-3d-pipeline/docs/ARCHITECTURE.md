@@ -1,4 +1,4 @@
-# CODE RED Finale — system architecture
+# 2D to 3D Pipeline — system architecture
 
 Status: **plan, not built.** Decisions marked *(decide)* need the owner's sign-off.
 
@@ -78,7 +78,7 @@ Why files and subprocesses, not an in-process API: the envs can't share one Pyth
 ## 6. Repository layout (proposed)
 
 ```
-code-red-finale/
+2d-to-3d-pipeline/
   docs/ARCHITECTURE.md      this file
   finale/
     runner/                 job spec, queue, status.json

@@ -14,8 +14,8 @@
 | Sample videos | body mocap view | CC BY 3.0 and others | [`studio/web/assets/videos/README.md`](studio/web/assets/videos/README.md) |
 | JHU CoSTAR Block Stacking Dataset | optional real pick-and-place data, not in git | CC BY 4.0 | `studio/data/costar/ATTRIBUTION.md` after download |
 | numpy, pandas, pyarrow, h5py, opencv-python | dataset export | BSD / Apache-2.0 | `studio/tools/groot_export/requirements.txt` |
-| three.js r160 (vendored) | CODE RED Finale 3D viewer | MIT | [`code-red-finale/finale/web/vendor/three/LICENSE-three.txt`](code-red-finale/finale/web/vendor/three/LICENSE-three.txt) |
-| MediaPipe pose landmarker models (lite, heavy) | pose backend in CODE RED Finale | Apache-2.0 | `code-red-finale/models/` |
-| SuperMimic (HybridRobotics, UC Berkeley) | tracking policy training; external checkout, not bundled | Apache-2.0 | [`code-red-finale/README.md`](code-red-finale/README.md) |
-| RGB MoCap, GEM-X | video → body motion; external installs, not bundled | see upstream | [`code-red-finale/README.md`](code-red-finale/README.md) |
-| SMPL-X body model | body mesh; not bundled, licence-restricted | see upstream | [`code-red-finale/README.md`](code-red-finale/README.md) |
+| three.js r160 (vendored) | 2D to 3D Pipeline 3D viewer | MIT | [`2d-to-3d-pipeline/finale/web/vendor/three/LICENSE-three.txt`](2d-to-3d-pipeline/finale/web/vendor/three/LICENSE-three.txt) |
+| MediaPipe pose landmarker models (lite, heavy) | pose backend in 2D to 3D Pipeline | Apache-2.0 | `2d-to-3d-pipeline/models/` |
+| SuperMimic (HybridRobotics, UC Berkeley) | tracking policy training; external checkout, not bundled | Apache-2.0 | [`2d-to-3d-pipeline/README.md`](2d-to-3d-pipeline/README.md) |
+| RGB MoCap, GEM-X | video → body motion; external installs, not bundled | see upstream | [`2d-to-3d-pipeline/README.md`](2d-to-3d-pipeline/README.md) |
+| SMPL-X body model | body mesh; not bundled, licence-restricted | see upstream | [`2d-to-3d-pipeline/README.md`](2d-to-3d-pipeline/README.md) |

@@ -127,7 +127,7 @@ def export(params: Path, model_path: Path, out: Path) -> Path:
     animation["channels"].append({"sampler": len(animation["samplers"]) - 1, "target": {"node": 0, "path": "translation"}})
 
     gltf = {
-        "asset": {"version": "2.0", "generator": "CODE RED Finale (SMPL-X skinned export)"},
+        "asset": {"version": "2.0", "generator": "2D to 3D Pipeline (SMPL-X skinned export)"},
         "scene": 0, "scenes": [{"nodes": [0, 55]}], "nodes": nodes,
         "meshes": [{"primitives": [{"attributes": {"POSITION": pos, "NORMAL": nrm, "JOINTS_0": jnt, "WEIGHTS_0": wgt,
                                                   "JOINTS_1": jnt1, "WEIGHTS_1": wgt1},

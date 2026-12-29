@@ -20,7 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from . import pipeline
 
 WEB = Path(__file__).resolve().parent / "web"
-app = FastAPI(title="CODE RED Finale")
+app = FastAPI(title="2D to 3D Pipeline")
 
 @app.middleware("http")
 async def no_cache_page(request, call_next):
