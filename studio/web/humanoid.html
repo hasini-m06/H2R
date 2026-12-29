@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CODE RED // Humanoid control</title>
+<style>
+:root{--bg:#0a0d0d;--panel:#111817;--panel2:#17201e;--line:#2b3935;--ink:#e8f0e9;--muted:#899690;--lime:#baf56c;--cyan:#72dfe0;--red:#ff7067}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:7px 10px}
+button{cursor:pointer}button.primary{background:var(--lime);color:#0a0d0d;border-color:var(--lime);font-weight:600}button:disabled{opacity:.5;cursor:default}
+main{max-width:1500px;margin:auto;padding:22px 26px}
+header{display:flex;justify-content:space-between;gap:16px;align-items:end;margin-bottom:12px}
+h1{margin:4px 0;font-size:24px}.eyebrow,.mono{font:11px monospace;color:var(--muted);letter-spacing:.1em;text-transform:uppercase}
+.notice{border:1px solid #6b5a2a;background:#1c1a10;color:#f2d98b;padding:9px 13px;border-radius:4px;margin-bottom:14px;font-size:13px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:13px}
+.card h2{margin:0 0 10px;font:600 11px monospace;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+#viewport{position:relative;min-height:300px;color:var(--muted)}#viewport canvas{display:block;width:100%;border-radius:4px}
+.overlay{position:absolute;left:10px;top:10px;font:11px monospace;color:var(--cyan);background:#080b0bcc;padding:6px 8px;border-radius:3px;pointer-events:none}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}.row label{font:11px monospace;color:var(--muted)}
+.viewer-head{display:flex;justify-content:space-between;align-items:center;gap:12px}.viewer-toggle{display:flex;align-items:center;gap:6px;white-space:nowrap;font:11px monospace;color:var(--muted);letter-spacing:.04em}.viewer-toggle input{accent-color:var(--lime);margin:0}
+textarea{width:100%;min-height:56px;resize:vertical}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px}.metric{background:var(--panel2);border-radius:4px;padding:8px}
+.metric label{display:block;font:10px monospace;color:var(--muted);text-transform:uppercase}.metric b{font-size:16px}
+.pill{font:11px monospace;padding:3px 8px;border-radius:10px;background:var(--panel2);border:1px solid var(--line)}.pill.ok{color:var(--lime);border-color:var(--lime)}.pill.bad{color:var(--red);border-color:var(--red)}
+#log{height:190px;overflow:auto;font:12px monospace;white-space:pre;color:var(--muted)}
+.ev-grasp,.ev-place,.ev-success{color:var(--lime)}.ev-miss,.ev-drop,.ev-failure{color:var(--red)}.ev-release,.ev-transport,.ev-lift{color:var(--cyan)}
+.sub{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+canvas#obs2d{width:100%;background:#0b100f;border-radius:4px}
+table{width:100%;border-collapse:collapse;font:12px monospace}th,td{text-align:left;padding:5px 7px;border-bottom:1px solid var(--line)}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--panel2)}tr.fail td{color:var(--red)}
+.tablewrap{max-height:340px;overflow:auto}
+.hint{color:var(--muted);font-size:12px;margin:6px 0}code{font-size:11px;overflow-wrap:anywhere;user-select:all}
+#layout-errors{color:var(--red);font-size:12px;margin:0;padding-left:18px}#layout-cubes input{width:84px}#layout-cubes label{width:48px}#layout-bins label{width:100%}
+footer{margin-top:16px;color:var(--muted);font-size:12px}
+/* the 3D view stays on screen while the controls beside it are used */
+@media (min-width:1001px){.grid>section{align-self:start;position:sticky;top:10px}}
+@media (max-width:1000px){.grid,.sub{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Humanoid control · Unitree G1</h1>
+  <p class="muted">Drive the robot with <b>W A S D</b>. <b>R</b> returns it to its start position.</p></header>
+  <div id="hc-notice" class="notice"><b>Walking controller: not installed.</b> W/A/S/D move the robot's body across the floor. No legs are animated and nothing balances it. The organisers' validated G1 controller will plug into the slot in <code>core/humanoid-control.js</code>.</div>
+  <section>
+    <div class="viewer-head"><h2>Robot body · floor view</h2><span id="hc-status" class="viewer-toggle"></span></div>
+    <div id="viewport"></div>
+  </section>
+</main>
+<script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+<script src="core/cube-mode.js"></script>
+<script src="core/world.js"></script>
+<script src="core/robot.js"></script>
+<script src="core/base-drive.js"></script>
+<script src="core/humanoid-control.js"></script>
+<script src="assets/g1/g1-model.js"></script>
+<script src="core/g1.js"></script>
+<script src="ui/viewer.js"></script>
+<script src="ui/humanoid.js"></script>
+<script src="ui/nav.js"></script>
+</body>
+</html>

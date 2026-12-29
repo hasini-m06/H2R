@@ -7,7 +7,7 @@ const { runExport } = require('./dataset-export');
 const { resolveRepo } = require('./repo-files');
 
 const ROOT = path.resolve(__dirname, '..');
-const PAGES = { workspaces: 'app://code-red/web/workspaces.html', simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', realArm: 'app://code-red/web/real-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html' };
+const PAGES = { workspaces: 'app://code-red/web/workspaces.html', simulator: 'app://code-red/web/simulation.html', pipeline: 'app://code-red/web/pipeline.html', mocap: 'app://code-red/web/mocap.html', teach: 'app://code-red/web/teach.html', humanArm: 'app://code-red/web/human-arm.html', dataset: 'app://code-red/web/dataset.html', deskArm: 'app://code-red/web/desk-arm.html', realArm: 'app://code-red/web/real-arm.html', results: 'app://code-red/web/results.html', proof: 'app://code-red/web/proof.html', h2r: 'app://code-red/web/h2r.html', humanoid: 'app://code-red/web/humanoid.html' };
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
@@ -40,6 +40,7 @@ function menu(win) {
       { label: 'Human arm (move the robot with your arms)', accelerator: 'CmdOrCtrl+7', click: go(PAGES.humanArm) },
       { label: 'Dataset export (GR00T / Isaac Lab)', accelerator: 'CmdOrCtrl+8', click: go(PAGES.dataset) },
       { label: 'Desk arm (simulation copies your arm)', accelerator: 'CmdOrCtrl+9', click: go(PAGES.deskArm) },
+      { label: 'Humanoid control (WASD walk section)', accelerator: 'CmdOrCtrl+Shift+8', click: go(PAGES.humanoid) },
       { label: 'Real arm (webcam mirroring + iPhone vision)', accelerator: 'CmdOrCtrl+Shift+9', click: go(PAGES.realArm) },
       { label: 'Vision + LiDAR (iPhone)', click: go(PAGES.h2r) },
       { type: 'separator' }, { role: 'reload' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' },

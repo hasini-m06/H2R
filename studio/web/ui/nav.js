@@ -1,7 +1,7 @@
 // Demo-flow navigation, shared by every page: the numbered flow, the other pages, and a "Next" link.
 (function () {
   const FLOW = [['pipeline', 'Video'], ['mocap', '2D to 3D'], ['simulation', 'Robot'], ['results', 'Results'], ['proof', 'Proof']];
-  const MORE = [['teach', 'Teach'], ['human-arm', 'Human arm'], ['desk-arm', 'Desk arm'], ['real-arm', 'Real arm'], ['h2r', 'Vision + LiDAR'], ['dataset', 'Dataset export']];
+  const MORE = [['teach', 'Teach'], ['human-arm', 'Human arm'], ['desk-arm', 'Desk arm'], ['real-arm', 'Real arm'], ['h2r', 'Vision + LiDAR'], ['dataset', 'Dataset export'], ['humanoid', 'Humanoid control']];
   const cubeMode = globalThis.CR?.cubeMode;
   const here = location.pathname.split('/').pop().replace(/\.html$/, '');
 
