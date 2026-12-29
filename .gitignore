@@ -22,3 +22,6 @@ data/
 *.parquet
 *.hdf5
 *.h5
+
+# Build metadata from `pip install -e`
+*.egg-info/

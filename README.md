@@ -4,6 +4,26 @@ H2R now launches from the original CODE RED VORTEX Electron Studio. The Studio's
 
 H2R's FastAPI service, H2R1 iPhone receiver, RGB/depth vision pipeline, workspace calibration and simulation-only robot state remain in `backend/`, `ios/` and `profiles/`. The new CODE RED-style H2R view reads those services from the Studio's **View → H2R sensors and workspace** menu or with **Ctrl+9**.
 
+## Repository map
+
+| Path | What it is |
+|---|---|
+| `backend/` | H2R FastAPI service (`h2r` package): vision, teleop, robot state, phone protocol |
+| `ios/` | H2R1 iPhone sensor app (Swift) and its mock backend |
+| `studio/` | CODE RED VORTEX Electron Studio: desktop app, Three.js G1 simulation, webcam and human-arm views |
+| `frontend/` | Vite and TypeScript frontend |
+| `isaac/` | Isaac Sim and Isaac Lab tasks, GR00T tooling, CPU-only CI tests |
+| `framework/` | CODE RED VORTEX Python framework: pick-and-place, recording, tests |
+| `code-red-finale/` | 2D video → 3D G1 motion pipeline, with its own README and tests |
+| `profiles/` | Robot profiles (YAML) |
+| `tests/` | H2R backend tests (`pytest`, configured in `pyproject.toml`) |
+| `tools/` | Showcase scripts |
+| `docs/` | Project docs, decision records (`docs/decisions/`), evidence |
+| `docker/`, `.devcontainer/` | Container and dev-container setups |
+| `results/`, `training/`, `backups/` | Run outputs and an archived snapshot (zip) |
+
+Branches: `main` is the integrated line. Feature work goes on its own branch and lands on `main` by fast-forward or merge after CI passes.
+
 ## Run the integrated application on Windows
 
 1. Set up the H2R Python environment and dependencies once:
