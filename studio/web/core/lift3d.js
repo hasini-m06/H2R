@@ -6,8 +6,9 @@
   const CR = (globalThis.CR = globalThis.CR || {});
   const W = () => CR.world;
 
-  const CLS = { none: 0, fiducial: 1, red: 2, blue: 3, yellow: 4, skin: 5 };
+  const CLS = { none: 0, fiducial: 1, red: 2, blue: 3, yellow: 4, skin: 5, lime: 6 };
   const CUBE_COLORS = ['red', 'blue', 'yellow'];
+  const FOURTH_COLOR = 'lime';
   const CARRY_HEIGHT_PRIOR = 0.15; // m above table, assumed for in-hand cubes
   const MIN_BLOB = { cube: 4, skin: 10, fiducial: 3 };
   const MOVE_START = 0.03, SETTLE = 0.02; // m
@@ -31,6 +32,9 @@
       if (h >= 205 && h <= 235) return CLS.blue;
       if (h >= 40 && h <= 60) return CLS.yellow;
     }
+    // Lime is a lower-saturation chartreuse than the verified yellow cube; keep it a
+    // separate optional class so enabling it does not change the three-color path.
+    if (s > 0.35 && v > 0.55 && h >= 61 && h <= 95) return CLS.lime;
     if (s >= 0.25 && s <= 0.5 && v > 0.7 && h >= 10 && h <= 35) return CLS.skin;
     return CLS.none;
   }
@@ -70,10 +74,10 @@
     return out;
   }
 
-  function detect(img) {
+  function detect(img, options = {}) {
     const bl = blobs(img), largest = (c, min) => bl.filter((b) => b.cls === c && b.n >= min).sort((a, b) => b.n - a.n)[0];
     const cubes = {};
-    for (const color of CUBE_COLORS) {
+    for (const color of (options.includeFourthCube ? [...CUBE_COLORS, FOURTH_COLOR] : CUBE_COLORS)) {
       const b = largest(CLS[color], MIN_BLOB.cube);
       cubes[color] = b ? [b.u, b.v, b.n] : null;
     }
@@ -217,14 +221,16 @@
     const fidRms = opts.manualCorners ? dets.map(() => 0) : dets.map((d) => fiducialRms(cal, planePts, d.fiducials));
     const restH = W().CUBE / 2;
     const cubes = {};
-    for (const color of CUBE_COLORS) {
+    const colors = opts.includeFourthCube ? [...CUBE_COLORS, FOURTH_COLOR] : CUBE_COLORS;
+    for (const color of colors) {
       let track = dets.map((d) => (d.cubes[color] ? { ...liftPixel(cal, d.cubes[color][0], d.cubes[color][1], restH), area: d.cubes[color][2] } : null));
       const seg = segmentCube(track);
       if (seg && seg.graspFrame !== null) {
         // re-lift in-hand frames at the carry-height prior (monocular height is unobservable)
         track = track.map((p, k) => (p && k > seg.graspFrame && k < seg.releaseFrame ? liftPixel(cal, dets[k].cubes[color][0], dets[k].cubes[color][1], CARRY_HEIGHT_PRIOR) : p));
       }
-      cubes[color] = { ...(seg || {}), coverage: track.filter(Boolean).length / dets.length, track };
+      cubes[color] = { ...(seg || {}), coverage: track.filter(Boolean).length / dets.length, track,
+        ...(color === FOURTH_COLOR ? { id: 'cube-04', target: null, target_status: 'Detected — Target Unverified' } : {}) };
     }
     const hand = dets.map((d) => (d.hand ? liftPixel(cal, d.hand[0], d.hand[1], restH + 0.01) : null));
     const order = CUBE_COLORS.filter((c) => cubes[c].graspFrame != null).sort((a, b) => cubes[a].graspFrame - cubes[b].graspFrame);
@@ -252,6 +258,6 @@
     });
   }
 
-  CR.lift3d = { detectBins, CLS, CARRY_HEIGHT_PRIOR, hsv, solve, classify, classMap, blobs, detect, homography, applyH, calibrate, liftPixel, projectPoint, calibrateFiducials, segmentCube, reconstruct };
+  CR.lift3d = { detectBins, CLS, CUBE_COLORS, FOURTH_COLOR, CARRY_HEIGHT_PRIOR, hsv, solve, classify, classMap, blobs, detect, homography, applyH, calibrate, liftPixel, projectPoint, calibrateFiducials, segmentCube, reconstruct };
   if (typeof module !== 'undefined') module.exports = CR;
 })();

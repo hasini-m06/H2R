@@ -17,16 +17,17 @@
   const intrinsics = (w, h, f) => ({ f, cx: w / 2, cy: h / 2 });
 
   // Perception for a synthetic clip: render every frame, detect, reconstruct, read bin colours.
-  function processClip(clip) {
+  function processClip(clip, options = {}) {
     const frames = clip.gt.map((_, k) => D().renderFrame(clip, k));
-    const recon = processFrames(frames, { fps: clip.fps, intr: intrinsics(D().IMG.w, D().IMG.h, D().IMG.f) });
+    const recon = processFrames(frames, { fps: clip.fps, intr: intrinsics(D().IMG.w, D().IMG.h, D().IMG.f), includeFourthCube: options.includeFourthCube === true });
     return { clip, recon };
   }
 
   // Shared by synthetic clips and uploaded video. opts: { fps, intr, manualCorners?, planePts? }
   function processFrames(frames, opts) {
-    const dets = frames.map((img) => L().detect(img));
-    const recon = L().reconstruct(dets, { planePts: opts.planePts || planePts(), intr: opts.intr, fps: opts.fps, manualCorners: opts.manualCorners });
+    const dets = frames.map((img) => L().detect(img, opts));
+    const recon = L().reconstruct(dets, { planePts: opts.planePts || planePts(), intr: opts.intr, fps: opts.fps, manualCorners: opts.manualCorners, includeFourthCube: opts.includeFourthCube === true });
+    recon.includeFourthCube = opts.includeFourthCube === true;
     if (recon.ok) recon.bins = L().detectBins(frames[0], recon.cal);
     recon.dets = dets;
     return recon;
@@ -40,7 +41,9 @@
     if (recon.calibration.maxFiducialRmsPx > GATE.maxFiducialRmsPx) reasons.add(REASON.LOW_CONFIDENCE);
     if (recon.calibration.fiducialCoverage < GATE.minFiducialCoverage) reasons.add(REASON.LOW_CONFIDENCE); // markers hidden too often
     if (!recon.bins || recon.bins.some((b) => !b)) reasons.add(REASON.LOW_CONFIDENCE);
-    for (const [color, c] of Object.entries(recon.cubes)) {
+    for (const color of W().COLORS) {
+      const c = recon.cubes[color];
+      if (!c) { reasons.add(REASON.LOW_CONFIDENCE); continue; }
       if (!c.rest0 || c.graspFrame == null) reasons.add(REASON.LOW_CONFIDENCE);
       else {
         if (c.restCoverage < GATE.minRestCoverage) reasons.add(REASON.OCCLUSION);
@@ -50,7 +53,7 @@
         if (slot < 0 || (recon.bins && recon.bins[slot] !== color)) reasons.add(REASON.DROP);
       }
     }
-    const restCoverage = Math.min(...Object.values(recon.cubes).map((c) => c.restCoverage ?? 0));
+    const restCoverage = Math.min(...W().COLORS.map((color) => recon.cubes[color]?.restCoverage ?? 0));
     return { pass: reasons.size === 0, reasons: [...reasons], reprojRmsePx: recon.calibration.reprojRmsePx, maxFiducialRmsPx: recon.calibration.maxFiducialRmsPx, restCoverage: +restCoverage.toFixed(3) };
   }
 
@@ -59,6 +62,7 @@
     const top = W().TABLE.top, half = W().CUBE / 2;
     return order.map((color) => {
       const c = recon.cubes[color], slot = recon.bins.indexOf(color);
+      if (slot < 0) throw new Error(`no verified bin for ${color}`);
       return {
         color, pick: { x: +c.rest0.x.toFixed(4), y: top + half, z: +c.rest0.z.toFixed(4) },
         place: { x: W().BIN.xs[slot], y: top + W().BIN.floor + half, z: W().BIN.z },
@@ -79,12 +83,13 @@
   }
 
   // Physics gate: replay the targets in the sim (zero noise, base policy told the order) and record rows.
-  const replayOptions = (targets, bins) => ({
+  const replayOptions = (targets, bins, options = {}) => ({
     ...ZERO_NOISE, layout: { cubes: Object.fromEntries(targets.map((t) => [t.color, { x: t.pick.x, z: t.pick.z }])), bins },
+    includeFourthCube: options.includeFourthCube === true,
     instruction: targets.map((t) => t.color).join(', then ') + ' into matching bins',
   });
-  function replay(layoutSeed, targets, bins) {
-    const res = RN().runEpisode(layoutSeed, { ...replayOptions(targets, bins), record: true });
+  function replay(layoutSeed, targets, bins, options = {}) {
+    const res = RN().runEpisode(layoutSeed, { ...replayOptions(targets, bins, options), record: true });
     const drops = res.events.filter((e) => e.type === 'drop').length;
     const pass = res.success && drops === 0;
     return { gate: { pass, reasons: pass ? [] : [REASON.DROP], simTime: res.simTime, drops, note: 'solid arms are stopped by contact, not rejected: COLLISION cannot fire' }, result: res };
@@ -102,19 +107,23 @@
   function buildEpisode(processed, source, orderOverride) {
     const { clip, recon } = processed;
     const gates = { perception: gatePerception(recon) };
-    const base = { clip_id: clip.clipId, source, layout_seed: clip.layoutSeed, synthetic: !!clip.synthetic };
+    const limeTrack = recon.includeFourthCube ? recon.cubes?.lime?.track || [] : [];
+    const limePoints = limeTrack.map((point, frame) => point ? { frame, timestamp: recon.timestamps[frame], position: { x: point.x, y: point.y, z: point.z }, source: 'RGB estimate', uncertainty_m: point.sd ?? null } : null);
+    const base = { clip_id: clip.clipId, source, layout_seed: clip.layoutSeed, synthetic: !!clip.synthetic,
+      configuration: { include_fourth_cube: recon.includeFourthCube === true, detected_colors: recon.includeFourthCube ? [...W().COLORS, 'lime'] : [...W().COLORS], verified_sort_colors: [...W().COLORS] },
+      unverified_objects: recon.includeFourthCube ? [{ id: 'cube-04', color: 'lime', target: null, status: 'Detected — Target Unverified', frame: 'calibrated_table_rgb_estimate', trajectory: limePoints }] : [] };
     if (!gates.perception.pass) return { ...base, accepted: false, reasons: gates.perception.reasons, gates };
     const order = orderOverride || (source === 'scripted' ? PLANNER_ORDER : recon.order);
     const targets = targetsFrom(recon, order);
     const lineage = { clip_id: clip.clipId, source_frames: [targets[0].graspFrame, targets[targets.length - 1].releaseFrame], timestamps: [recon.timestamps[0], recon.timestamps[recon.timestamps.length - 1]], calibration: recon.calibration, carry_height_prior_m: L().CARRY_HEIGHT_PRIOR };
-    return { ...finishEpisode(base, gates, targets, { seed: clip.layoutSeed, bins: recon.bins, timestamps: recon.timestamps, lineage }), order };
+    return { ...finishEpisode(base, gates, targets, { seed: clip.layoutSeed, bins: recon.bins, timestamps: recon.timestamps, lineage, includeFourthCube: recon.includeFourthCube }), order };
   }
 
   // Everything after perception, shared by clips and live runs: IK, physics replay, integrity, and the episode itself.
-  function finishEpisode(base, gates, targets, { seed, bins, timestamps, lineage }) {
+  function finishEpisode(base, gates, targets, { seed, bins, timestamps, lineage, includeFourthCube = false }) {
     gates.retarget = gateRetarget(targets);
     if (!gates.retarget.pass) return { ...base, accepted: false, reasons: gates.retarget.reasons, gates, targets, lineage };
-    const rp = replay(seed, targets, bins);
+    const rp = replay(seed, targets, bins, { includeFourthCube });
     gates.physics = rp.gate;
     gates.integrity = gateIntegrity(timestamps, rp.result.rows);
     const reasons = [...gates.physics.reasons, ...gates.integrity.reasons];
@@ -200,10 +209,10 @@
   }
 
   // Matched evaluation on held-out seeds. arms: { name: theta|null }.
-  function evaluate(arms, noise = {}) {
+  function evaluate(arms, noise = {}, options = {}) {
     const seeds = Array.from({ length: EVAL.n }, (_, i) => EVAL.seedBase + i), out = {};
     for (const [name, theta] of Object.entries(arms)) {
-      const eps = seeds.map((s) => RN().runEpisode(s, { ...noise, theta }));
+      const eps = seeds.map((s) => RN().runEpisode(s, { ...noise, theta, includeFourthCube: options.includeFourthCube === true }));
       out[name] = { summary: { ...RN().summarize(eps), falls: 'N/A (fixed base)' }, episodes: eps.map((e) => ({ seed: e.seed, success: e.success, simTime: e.simTime, misses: e.misses, order: graspOrder(e), failure: e.failure })) };
     }
     const base = out.base && out.base.episodes;

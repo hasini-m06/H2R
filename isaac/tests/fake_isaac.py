@@ -64,6 +64,8 @@ class Env:
         self.robot.body_names = ["left_wrist_yaw_link", "right_wrist_yaw_link"]
         idle = torch.tensor(((-0.1487, 0.2038, 1.0952), (0.1487, 0.2038, 1.0952)))  # IDLE_L, IDLE_R
         self.robot.data.body_pos_w = T(torch=idle.repeat(n, 1, 1))
+        self.robot.data.root_pos_w = T(torch=torch.zeros(n, 3))
+        self.robot.data.root_quat_w = T(torch=torch.tensor((0.0, 0.0, 0.0, 1.0)).repeat(n, 1))
         frames = torch.zeros(n, 256, 256, 3, dtype=torch.uint8)
         sensors = {"camera": T(data=T(output={"rgb": T(torch=frames)}), update=lambda *a, **k: None,
                                set_world_poses_from_view=lambda *a: None)} if hasattr(cfg, "camera") else {}
@@ -112,6 +114,7 @@ class Env:
 
     def step(self, a):
         self.steps += 1
+        self.action = a.clone()
         if self.eject:
             self._eject()
         n = len(a)

@@ -1,0 +1,29 @@
+{
+  "valid_episode_count": 32,
+  "displayed_count": 30,
+  "full_sort_count": 10,
+  "average_cubes_correct": 1.9333333333333333,
+  "average_completion_time_s": 82.925,
+  "completion_time_measured_count": 16,
+  "total_drops": null,
+  "total_falls": null,
+  "total_retries": null,
+  "missing_metric_counts": {
+    "drops": 30,
+    "falls": 30,
+    "retries": 30
+  },
+  "ranking": [
+    "cubes_correct descending",
+    "full_sort descending",
+    "drops ascending",
+    "falls ascending",
+    "retries ascending",
+    "completion_time_s ascending",
+    "run and seed ascending"
+  ],
+  "source": "isaac/stats.csv",
+  "provenance": "scripted G1 simulator evaluation records only",
+  "duration_unit": "simulated seconds",
+  "excluded_from_display_count": 2
+}

@@ -5,7 +5,7 @@ for (const f of ['world', 'raster', 'lift3d', 'live3d']) require(`../web/core/${
 const CR = globalThis.CR, V = CR.live3d, R = CR.raster;
 
 const SIZE = { w: 320, h: 240, f: 300 }, SHEET = [0.297, 0.21], TOP = CR.world.TABLE.top;
-const RGB = { red: [205, 60, 75], blue: [95, 195, 225], yellow: [250, 205, 15] };
+const RGB = { red: [205, 60, 75], blue: [95, 195, 225], yellow: [250, 205, 15], lime: [184, 245, 108] };
 const ZONES = { red: [-0.16, 0.08], blue: [0, 0.08], yellow: [0.16, 0.08] };
 const START = { red: [0.12, -0.1], blue: [-0.15, -0.1], yellow: [0, -0.12] };
 const cam = R.lookAt({ x: 0, y: TOP + 0.75, z: 0.55 }, { x: 0, y: TOP, z: 0 }, SIZE.f, SIZE.w, SIZE.h);
@@ -41,6 +41,20 @@ test('one tilted view of a sheet gives the table within 5 mm, and moves the foca
   assert.equal(cal.focalSource, 'fitted');
   assert.ok(cal.intr.f > 255 && cal.intr.f < 305, `f ${cal.intr.f}: prior 256, truth 300`);
   assert.ok(Math.hypot(p.x - 0.1, p.z + 0.05) < 5e-3);
+});
+
+test('lime is tracked only when enabled and remains unassigned to a target', () => {
+  const tr = V.createTracker(calib(), { includeFourthCube: true });
+  const at = { ...Object.fromEntries(Object.entries(START).map(([c, p]) => [c, [...p, 0]])), lime: [0.08, -0.15, 0] };
+  let out;
+  for (let i = 0; i < 12; i++) out = tr.step(draw(at), [], i / 15);
+  assert.ok(out.cubes.lime);
+  assert.equal(out.cubes.lime.id, 'cube-04');
+  assert.equal(out.cubes.lime.target, null);
+  assert.equal(out.cubes.lime.target_status, 'Detected — Target Unverified');
+  tr.setIncludeFourthCube(false);
+  out = tr.step(draw(at), [], 12 / 15);
+  assert.equal(Object.hasOwn(out.cubes, 'lime'), false);
 });
 
 test('corners in the wrong order or mirrored are refused; a view from straight above falls back to an assumed focal length', () => {

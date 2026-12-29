@@ -12,7 +12,8 @@
   const CR = (globalThis.CR = globalThis.CR || {});
   const L = () => CR.lift3d;
 
-  const COLORS = ['red', 'blue', 'yellow', 'lime'];
+  const COLORS = ['red', 'blue', 'yellow'];
+  const FOURTH_COLOR = 'lime';
   const CODE = { red: 2, blue: 3, yellow: 4, lime: 6 };
   const DEFAULTS = { cube: 0.05, zone: 0.105, reach: 0.5 }; // m: cube edge, zone edge, half-width of the watched area
   const MAX_CARRY = 0.5;       // m above the table
@@ -36,7 +37,7 @@
     if (h >= 338 || h <= 5) return s > 0.45 ? CODE.red : 0;
     if (h >= 176 && h <= 238) return CODE.blue;
     if (h >= 37 && h < 61) return s > 0.55 && v > 0.45 ? CODE.yellow : 0;
-    if (h >= 61 && h <= 85) return s > 0.35 && v > 0.4 ? CODE.lime : 0;
+    if (h >= 61 && h <= 95) return s > 0.35 && v > 0.4 ? CODE.lime : 0;
     return 0;
   }
 
@@ -342,6 +343,8 @@
     const cal = { ...calibration, intr: { ...calibration.intr } };
     let centre = [cal.intr.cx, cal.intr.cy];
     const o = { ...DEFAULTS, ...options }, n = cal.w * cal.h, rest = o.cube / 2;
+    let includeFourthCube = o.includeFourthCube === true;
+    const trackedColors = () => includeFourthCube ? [...COLORS, FOURTH_COLOR] : COLORS;
     const watched = new Uint8Array(n);
     const watch = () => {
       for (let i = 0; i < n; i++) {
@@ -488,7 +491,8 @@
       const m = c.frames.at(-1), onto = 1 - Math.exp(-c.sunk / SINK_S);
       if (down) Object.assign(m, { at: c.k.x[0], rest: NOISE.sink, onto, zone: z }); // for finish(): it was going down here
       c.tick = t;
-      const p = toward(onPlane(cal, ...c.uv, c.k.x[0]), z, onto);
+      const surface = onPlane(cal, ...c.uv, c.k.x[0]);
+      const p = z ? toward(surface, z, onto) : surface;
       c.pos = { ...(within(p) ? p : c.pos), source: 'held' }; // outside the watched area: not believed, the last place stays
     }
 
@@ -623,7 +627,7 @@
       hideZones(cls);
       const found = L().blobs(img, cls), hands = rawHands.map((h) => readHand(cal, h)).filter(Boolean);
       // until a colour's zone is known, its biggest blob may be the zone: cubes wait for zones, or for a clear size match
-      for (const c of COLORS) stepCube(c, found.filter((b) => b.cls === CODE[c] && (zones[c] || fit(b, o.cube, o.cube) < fit(b, o.zone, 0))), hands, t);
+      for (const c of trackedColors()) stepCube(c, found.filter((b) => b.cls === CODE[c] && (zones[c] || fit(b, o.cube, o.cube) < fit(b, o.zone, 0))), hands, t);
       const lifted = [...early, ...events.filter((e) => e.type === 'grasp' && !e.inferred).map((e) => e.t)];
       if (lifted.filter((at) => t - at < 0.3).length > 2) cameraMoved = true; // two hands cannot: the view itself moved
       return state(hands, t);
@@ -650,11 +654,12 @@
     }
 
     function state(hands, t) {
-      const held = COLORS.find((c) => cubes[c]?.state === 'carried');
-      const reach = hands.length && COLORS.some((c) => cubes[c]?.state === 'rest' && handAt(hands, ...cubes[c].uv));
+      const active = trackedColors();
+      const held = active.find((c) => cubes[c]?.state === 'carried');
+      const reach = hands.length && active.some((c) => cubes[c]?.state === 'rest' && handAt(hands, ...cubes[c].uv));
       return {
         t, zones, events, shift, cameraMoved, phase: held ? (cubes[held].pos.h > rest + 0.03 ? 'transfer' : 'lift') : reach ? 'approach' : 'idle', held: held || null,
-        cubes: Object.fromEntries(Object.entries(cubes).map(([k, c]) => [k, { state: c.state, pos: c.pos, yaw: (c.state === 'carried' && steadyYaw(c.frames.slice(-5))) || c.yaw, uv: c.uv, stale: c.stale, source: c.state === 'carried' ? c.pos.source : 'table' }])),
+        cubes: Object.fromEntries(active.filter((k) => cubes[k]).map((k) => { const c = cubes[k]; return [k, { ...(k === FOURTH_COLOR ? { id: 'cube-04' } : {}), state: c.state, pos: c.pos, yaw: (c.state === 'carried' && steadyYaw(c.frames.slice(-5))) || c.yaw, uv: c.uv, stale: c.stale, source: c.state === 'carried' ? c.pos.source : 'table', target: k === FOURTH_COLOR ? null : (zones[k] || null), target_status: k === FOURTH_COLOR ? 'Detected — Target Unverified' : (zones[k] ? 'Target Verified' : 'Target Unavailable') }]; })),
         hands: placeHands(hands, t), holding: hands.map((h) => h.color || null),
       };
     }
@@ -678,9 +683,11 @@
       return steadyHands(out, eye);
     }
 
-    return { step, finish, calAt, cal, zones, cubes, events };
+    return { step, finish, calAt, cal, zones, cubes, events,
+      setIncludeFourthCube(enabled) { includeFourthCube = enabled === true; return includeFourthCube; },
+      get includeFourthCube() { return includeFourthCube; } };
   }
 
-  CR.live3d = { COLORS, DEFAULTS, classify, focalFrom, calibrate, toTable, atDepth, onPlane, depthOf, eyeOf, viewMatrices, readHand, createTracker };
+  CR.live3d = { COLORS, FOURTH_COLOR, DEFAULTS, classify, focalFrom, calibrate, toTable, atDepth, onPlane, depthOf, eyeOf, viewMatrices, readHand, createTracker };
   if (typeof module !== 'undefined') module.exports = CR;
 })();

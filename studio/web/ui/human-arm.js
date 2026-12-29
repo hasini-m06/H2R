@@ -23,7 +23,7 @@ const setStatus = (msg) => ($('status').textContent = msg);
 
 function newEpisode() {
   state.policy = TP.createTeleopPolicy();
-  state.ep = RN.createEpisode(state.seed, { policy: state.policy, maxTime: TELEOP_MAX_TIME });
+  state.ep = RN.createEpisode(state.seed, { policy: state.policy, maxTime: TELEOP_MAX_TIME, includeFourthCube: CR.cubeMode.includeFourthCube });
   state.pilot = TP.createPilot();
   state.doing = null;
   state.spaceGrip = false;
@@ -240,8 +240,10 @@ function simLoop(now) {
       state.acc -= DT;
     }
     if (state.doing) sayAssist();
-    const sorted = ep.world.cubes.filter((c) => W.cubeInBin(ep.world, c)).length;
-    $('m-sorted').textContent = `${sorted} / ${ep.world.cubes.length}`;
+    const taskColors = CR.cubeMode.includeFourthCube ? [...W.COLORS, ...W.OPTIONAL_COLORS] : W.COLORS;
+    const verifiedCubes = ep.world.cubes.filter((cube) => taskColors.includes(cube.color));
+    const sorted = verifiedCubes.filter((cube) => W.cubeInBin(ep.world, cube)).length;
+    $('m-sorted').textContent = `${sorted} / ${verifiedCubes.length}`;
     if (ep.done) {
       setStatus(ep.success ? 'All cubes sorted! A new layout starts in 3 s.' : `Episode ended (${ep.failure}). A new layout starts in 3 s.`);
       state.restartAt = now + 3000;
@@ -306,6 +308,10 @@ function bind() {
   $('show-coordinates').onchange = (event) => {
     if (state.viewer) state.viewer.setCoordinateLabelsVisible(event.target.checked);
   };
+  window.addEventListener('cr-cube-mode-change', () => {
+    newEpisode();
+    setStatus(CR.cubeMode.includeFourthCube ? 'cube-04 added to this simulator layout · target unverified' : 'Three-cube PS-2 layout restored.');
+  });
   onClick('webcam', useWebcam);
   onClick('calibrate', calibrate);
   onClick('layout', () => { state.seed += 1; newEpisode(); setStatus('New layout. Go!'); });

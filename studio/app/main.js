@@ -62,7 +62,7 @@ function createWindow() {
     if (!url.startsWith('app://code-red/')) { e.preventDefault(); openOutside(url); }
   });
   Menu.setApplicationMenu(menu(win));
-  win.loadURL(PAGES.workspaces);
+  win.loadURL(PAGES.simulator);
 }
 
 // Dataset view's "Generate dataset" button. One export at a time; only our own pages may start it.

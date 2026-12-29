@@ -28,22 +28,26 @@ def check_seeds(seeds):
         raise SystemExit(f"no layout for seeds {missing[:5]}; demo layouts file: {DEMO_LAYOUTS} (set DEMO_LAYOUTS)")
 
 
-RGB = {"red": (0.85, 0.05, 0.05), "blue": (0.05, 0.2, 0.85), "yellow": (0.95, 0.8, 0.05)}
+RGB = {"red": (0.85, 0.05, 0.05), "blue": (0.05, 0.2, 0.85), "yellow": (0.95, 0.8, 0.05), "lime": (0.55, 0.9, 0.15)}
 
 
-def scene_cfg(seed, num_envs=1):
+def scene_cfg(seed, num_envs=1, include_fourth_cube=False):
     lay, t, b, size = WEB["layouts"][str(seed)], WEB["table"], WEB["bin"], WEB["cube"]
     items = {"table": box("Table", (0.0, (t["minZ"] + t["maxZ"]) / 2, TOP - 0.025),
                           (t["maxX"] - t["minX"], t["maxZ"] - t["minZ"], 0.05), (0.45, 0.35, 0.25))}
     half, wall, height = b["inner"], b["wall"], b["height"]
     outer = 2 * (half + wall)
     for colour, x, z in lay["bins"]:
+        if colour == "lime":  # the fourth cube has no verified target
+            continue
         x = -x
         items[f"bin_{colour}"] = box(f"Bin_{colour}", (x, z, TOP + b["floor"] / 2), (outer, outer, b["floor"]), RGB[colour])
         for k, (dx, dy, sx, sy) in enumerate([(-1, 0, wall, outer), (1, 0, wall, outer), (0, -1, outer, wall), (0, 1, outer, wall)]):
             items[f"bin_{colour}_{k}"] = box(f"Bin_{colour}_{k}", (x + dx * (half + wall / 2), z + dy * (half + wall / 2), TOP + height / 2),
                                              (sx, sy, height), RGB[colour])
     for colour, x, z in lay["cubes"]:
+        if colour == "lime" and not include_fourth_cube:
+            continue
         items[f"cube_{colour}"] = cube(f"Cube_{colour}", (-x, z, TOP + size / 2), size, RGB[colour])
 
     @configclass

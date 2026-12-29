@@ -10,6 +10,7 @@ const ALLOWED = [
   /^data\/so101\/loop\/eval(\/[\w.-]+\/videos(\/[\w.-]+\.mp4)?)?$/,
   /^data\/g1\/pipeline\.log$/,
   /^data\/g1\/run1\/eval(\/(control|human)(\/front_[\w.-]+\.json|\/videos(\/[\w.-]+\.mp4)?)?)?$/,
+  /^results\/dashboard(\/(top_30\.json|summary\.json|README\.md))?$/,
   /^docs\/JOURNEY\.md$/,
   /^data\/runs(\/[\w.-]+\.(json|mp4|png))?$/, // flat: run records and their media
   /^data\/processed\/video_task\/previews\/[\w.-]+\.png$/,

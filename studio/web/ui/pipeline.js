@@ -16,8 +16,9 @@
   }
 
   const processedClip = (i) => {
-    if (!state.processed.has(i)) state.processed.set(i, H.processClip(D.makeClip(i)));
-    return state.processed.get(i);
+    const key = `${CR.cubeMode.includeFourthCube ? 1 : 0}:${i}`;
+    if (!state.processed.has(key)) state.processed.set(key, H.processClip(D.makeClip(i), CR.cubeMode.snapshot()));
+    return state.processed.get(key);
   };
 
   function showSource(src) {
@@ -45,6 +46,7 @@
     if (!det) return;
     g.lineWidth = 2;
     for (const [color, c] of Object.entries(det.cubes)) {
+      if (color === 'lime' && !CR.cubeMode.includeFourthCube) continue;
       if (!c) continue;
       g.strokeStyle = CSS[color];
       g.strokeRect(c[0] * sx - 9, c[1] * sy - 9, 18, 18);
@@ -55,11 +57,15 @@
         g.font = 'bold 9px monospace'; const idWidth = g.measureText(lines[0]).width;
         g.font = '9px monospace'; const valuesWidth = Math.max(...lines.slice(1, 4).map((line) => g.measureText(line).width));
         g.font = '8px monospace'; const qualityWidth = g.measureText(lines[4] || 'RGB estimate').width;
-        g.fillStyle = 'rgba(8,11,11,.5)'; g.fillRect(x, y, Math.min(134, Math.ceil(Math.max(idWidth, valuesWidth, qualityWidth) + 8)), 60);
+        g.fillStyle = 'rgba(8,11,11,.5)'; g.fillRect(x, y, Math.min(134, Math.ceil(Math.max(idWidth, valuesWidth, qualityWidth) + 8)), color === 'lime' && CR.cubeMode.includeFourthCube ? 72 : 60);
         g.fillStyle = CSS[color]; g.font = 'bold 9px monospace'; g.fillText(lines[0], x + 4, y + 11);
         g.fillStyle = '#e8f0e9'; g.font = '9px monospace';
         g.fillText(lines[1], x + 4, y + 23); g.fillText(lines[2], x + 4, y + 35); g.fillText(lines[3], x + 4, y + 47);
         g.fillStyle = '#aab8b0'; g.font = '8px monospace'; g.fillText(lines[4] || 'RGB estimate', x + 4, y + 57, 126);
+        if (color === 'lime' && CR.cubeMode.includeFourthCube) {
+          g.fillStyle = '#b8f56b'; g.font = 'bold 8px monospace';
+          g.fillText('Detected — Target Unverified', x + 4, y + 69, 132);
+        }
       }
     }
     g.strokeStyle = CSS.fid;
@@ -120,7 +126,7 @@
       const frames = await extractFrames(file);
       if (turn !== state.turn) return;
       const intr = H.intrinsics(frames[0].w, frames[0].h, 0.8 * frames[0].w); // shortcut: assumed ~65° phone FOV; calibrate intrinsics for real use
-      showSource({ kind: 'upload', name: file.name, frames: frames.length, frame: (k) => frames[k], recon: H.processFrames(frames, { fps: UPLOAD_FPS, intr }) });
+      showSource({ kind: 'upload', name: file.name, frames: frames.length, frame: (k) => frames[k], recon: H.processFrames(frames, { fps: UPLOAD_FPS, intr, includeFourthCube: CR.cubeMode.includeFourthCube }) });
       $('calibHint').textContent = `${file.name}: ${frames.length} frames, marker pipeline.`;
     } catch (err) {
       if (video) release(video);
@@ -229,7 +235,7 @@
     if (![...rect, sizes.cube, sizes.zone].every((v) => v > 0)) return askCorners('Enter the sizes in cm first. ');
     const cal = CR.live3d.calibrate(state.clicks, rect, liveCanvas.width, liveCanvas.height);
     if (!cal) return askCorners('Those four points are not a sheet seen from above in that order. ');
-    Object.assign(live, { cal, rect, sizes, tracker: CR.live3d.createTracker(cal, sizes), started: performance.now(), times: [] });
+    Object.assign(live, { cal, rect, sizes, tracker: CR.live3d.createTracker(cal, { ...sizes, ...CR.cubeMode.snapshot() }), started: performance.now(), times: [] });
     state.clicks = null;
     state.playing = true;
     if (views.recon) views.recon.loadLive(cal, sizes, liveCanvas.getContext('2d').getImageData(0, 0, liveCanvas.width, liveCanvas.height), shot);
@@ -309,11 +315,15 @@
         g.font = 'bold 9px monospace'; const idWidth = g.measureText(lines[0]).width;
         g.font = '9px monospace'; const valuesWidth = Math.max(...lines.slice(1, 4).map((line) => g.measureText(line).width));
         g.font = '8px monospace'; const qualityWidth = g.measureText(lines[4] || 'RGB estimate').width;
-        g.fillStyle = 'rgba(8,11,11,.5)'; g.fillRect(x, y, Math.min(134, Math.ceil(Math.max(idWidth, valuesWidth, qualityWidth) + 8)), 60);
+        g.fillStyle = 'rgba(8,11,11,.5)'; g.fillRect(x, y, Math.min(134, Math.ceil(Math.max(idWidth, valuesWidth, qualityWidth) + 8)), color === 'lime' && CR.cubeMode.includeFourthCube ? 72 : 60);
         g.fillStyle = CSS[color]; g.font = 'bold 9px monospace'; g.fillText(lines[0], x + 4, y + 11);
         g.fillStyle = '#e8f0e9'; g.font = '9px monospace';
         g.fillText(lines[1], x + 4, y + 23); g.fillText(lines[2], x + 4, y + 35); g.fillText(lines[3], x + 4, y + 47);
         g.fillStyle = '#aab8b0'; g.font = '8px monospace'; g.fillText(lines[4] || 'RGB estimate', x + 4, y + 57, 126);
+        if (color === 'lime' && CR.cubeMode.includeFourthCube) {
+          g.fillStyle = '#b8f56b'; g.font = 'bold 8px monospace';
+          g.fillText('Detected — Target Unverified', x + 4, y + 69, 132);
+        }
       }
     }
     g.setLineDash([]);
@@ -333,9 +343,15 @@
   function saveRun() {
     const { name, rect, sizes, tracker, final, whole, times } = state.live, { cal } = tracker, r = (v) => +v.toFixed(4);
     const path = (color, c) => (whole ? whole.filter((s) => s.cubes[color]?.state === 'carried').map(({ t, cubes: { [color]: q } }) => ({ t: r(t), x: r(q.pos.x), z: r(q.pos.z), h: r(q.pos.h), source: q.pos.source })) : c.track.map((p) => ({ t: r(p.t), x: r(p.x), z: r(p.z), h: r(p.h), source: p.source, ...(p.sd ? { sd: r(p.sd) } : {}) })));
-    const cubes = Object.fromEntries(Object.entries(tracker.cubes).map(([color, c]) => [color, { state: c.state, hidden_now: !!c.stale, carried: path(color, c) }]));
+    const cubes = Object.fromEntries(Object.entries(tracker.cubes).filter(([color]) => color !== 'lime' || CR.cubeMode.includeFourthCube).map(([color, c]) => [color, {
+      id: CR.cubeMode.idFor(color), color, state: c.state, hidden_now: !!c.stale, position: c.pos,
+      carried_timestamps: path(color, c).map((point) => point.t),
+      target: color === 'lime' ? null : (tracker.zones[color] || null),
+      target_status: color === 'lime' ? 'Detected — Target Unverified' : (tracker.zones[color] ? 'Target Verified' : 'Target Unavailable'),
+      carried: path(color, c),
+    }]));
     download('live-2d-3d.json', new Blob([JSON.stringify({
-      source: name, frame: 'metres; origin = sheet centre, x right, z toward the camera, h above the table',
+      source: name, configuration: CR.cubeMode.snapshot(), frame: 'metres; origin = sheet centre, x right, z toward the camera, h above the table',
       notes: ['one ordinary camera: carried heights are estimates, often several cm off', whole ? 'carried paths were worked out again over the whole recording; source "held": the cube was hidden and its place guessed' : 'times missing from a carried path: the cube was hidden', 'events with "inferred": nobody saw that move; it was worked out', 'the x, z of a placement on a zone is the zone centre'],
       camera_moved: !!(final && final.cameraMoved), seconds: times.length ? [times[0], times.at(-1)] : [], sheet_m: rect, sizes_m: sizes, focal_px: r(cal.intr.f), focal_source: cal.focalSource, zones: tracker.zones, events: tracker.events, cubes,
     }, null, 1)], { type: 'application/json' }));
@@ -347,7 +363,7 @@
   function repeatRun() {
     const { name, tracker, final, times, rect, sizes } = state.live, L = CR.liveEpisode;
     if (!final) return;
-    const ep = L.build({ name, tracker, cameraMoved: final.cameraMoved, times: times.slice(), rect, sizes });
+    const ep = L.build({ name, tracker, cameraMoved: final.cameraMoved, times: times.slice(), rect, sizes, includeFourthCube: CR.cubeMode.includeFourthCube });
     liveRuns.set(tracker, ep);
     const all = [...liveRuns.values()], ok = all.filter((e) => e.accepted).length, say = [];
     if (!ep.accepted) {
@@ -358,12 +374,13 @@
       const { changed, bins_order_ambiguous: unsure } = ep.layout, most = Math.max(...Object.values(changed.moved_m).map(([x, z]) => Math.hypot(x, z)));
       say.push(`ACCEPTED: ${ep.order.join(' > ')}. The robot repeats it in panel 09, with its own scripted motion, not a copy of your hand.`, `To fit the robot's reach, cubes were moved by up to ${(most * 100).toFixed(1)} cm.`);
       if (unsure) say.push('Two zones are almost level sideways, so which bin is left of which is a guess.');
-      state.exec = CR.runner.createEpisode(0, H.replayOptions(ep.targets, ep.layout.bins.map(([c]) => c)));
+      state.exec = CR.runner.createEpisode(0, H.replayOptions(ep.targets, ep.layout.bins.map(([c]) => c), CR.cubeMode.snapshot()));
       state.exec.label = 'your run, scripted motion · ';
     }
     const unseen = ep.gates.perception.placed_unseen;
     if (unseen.length) say.push(`Not seen landing, taken as placed because they vanished over their own zone: ${unseen.join(', ')}.`);
-    if (ep.task?.left_out.length || tracker.zones.lime) say.push('The lime cube is not part of the three-cube task and was left out.');
+    if (CR.cubeMode.includeFourthCube && tracker.cubes.lime) say.push('lime · Detected — Target Unverified · excluded from sorting and success scores.');
+    else if (ep.task?.left_out.length || tracker.zones.lime) say.push('The lime cube is not part of the three-cube task and was left out.');
     say.push(`${ok} of ${all.length} checked runs accepted this session.`);
     $('liveVerdict').textContent = say.join('\n');
     $('liveVerdict').hidden = $('exportRuns').disabled = false;
@@ -457,7 +474,7 @@
     $('diffs').textContent = 'running 4 × 30 episodes…';
     setTimeout(() => {
       state.noise = noiseFor(Number($('evalNoise').value));
-      const t = state.trained, ev = H.evaluate({ base: null, human: t.human.theta, scripted: t.scripted.theta, shuffled: t.shuffled.theta }, state.noise);
+      const t = state.trained, ev = H.evaluate({ base: null, human: t.human.theta, scripted: t.scripted.theta, shuffled: t.shuffled.theta }, state.noise, CR.cubeMode.snapshot());
       $('evalBody').replaceChildren(...Object.entries(ev.arms).map(([arm, a]) => {
         const s = a.summary, tr = document.createElement('tr');
         for (const c of [arm, `${s.cubesPlaced}/${s.cubeOpportunities}`, `${s.fullSuccesses}/30`, s.meanDrops, s.meanGraspMisses, s.meanSimTime, s.falls, `${Math.round(s.orderChangedVsBase * 100)}%`]) tr.append(Object.assign(document.createElement('td'), { textContent: c }));
@@ -474,7 +491,7 @@
     const arm = $('execArm').value;
     if (arm !== 'base' && !state.trained) return ($('execStatus').textContent = 'train first (step 07)');
     const theta = arm === 'base' ? null : state.trained[arm].theta;
-    state.exec = CR.runner.createEpisode(Number.parseInt($('execSeed').value, 10) >>> 0, { ...state.noise, theta });
+    state.exec = CR.runner.createEpisode(Number.parseInt($('execSeed').value, 10) >>> 0, { ...state.noise, theta, includeFourthCube: CR.cubeMode.includeFourthCube });
   }
 
   function stepExec(dt) {
@@ -578,6 +595,18 @@
   }
 
   async function boot() {
+    const updateCubeMode = (enabled) => {
+      CR.cubeMode.set(enabled);
+      if (state.live?.tracker) state.live.tracker.setIncludeFourthCube(enabled);
+      if (state.source?.kind === 'synthetic') loadClip(Number($('clipSel').value));
+      if (state.source?.kind === 'upload') {
+        if (views.recon) { views.recon.load(state.source.recon, state.source.clip); views.recon.setFrame(state.k); }
+        $('calibHint').textContent = enabled
+          ? '4-cube mode is on. Reload this recording to include lime in RGB reconstruction; current frames were processed in 3-cube mode.'
+          : '3-cube PS-2 mode. Lime is hidden; the existing recording reconstruction is unchanged.';
+      }
+    };
+    window.addEventListener('cr-cube-mode-change', (event) => updateCubeMode(event.detail.include_fourth_cube));
     $('clipSel').replaceChildren(...[...Array(N_CLIPS).keys()].map((i) => Object.assign(document.createElement('option'), { value: i, textContent: 'clip_' + String(i).padStart(3, '0') })));
     $('clipSel').onchange = (e) => loadClip(Number(e.target.value));
     $('play').onclick = () => { if (state.live?.whole && state.live.video.ended) replayRecording(); else state.playing = !state.playing; };

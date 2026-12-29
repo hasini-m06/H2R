@@ -29,10 +29,11 @@
   }
 
   // run: { name, tracker, cameraMoved, times (s, every processed frame) } -> { task, reasons, details }.
-  function toTask({ tracker, cameraMoved }) {
+  function toTask({ tracker, cameraMoved, includeFourthCube = false }) {
     const R = CR.h2r.REASON, { zones, events, cubes, cal } = tracker, reasons = new Set(), details = [], moves = {};
     const refuse = (code, why) => { reasons.add(code); details.push(`${code}: ${why}`); };
-    const quality = { ...viewQuality(cal), placed_unseen: COLORS.filter((c) => events.filter((e) => e.color === c && e.type === 'place').some(sank)) };
+    const quality = { ...viewQuality(cal), placed_unseen: COLORS.filter((c) => events.filter((e) => e.color === c && e.type === 'place').some(sank)),
+      detected_unverified_targets: includeFourthCube && cubes.lime ? ['lime'] : [] };
     if (cameraMoved) refuse(R.LOW_CONFIDENCE, 'the camera moved');
     if (quality.view_down_deg < MIN_VIEW_DEG) refuse(R.LOW_CONFIDENCE, `the camera is almost level with the table (${quality.view_down_deg}° down, needs ${MIN_VIEW_DEG}°)`);
     if (quality.corner_misfit_px > MAX_CORNER_PX * Math.max(cal.w, cal.h)) refuse(R.LOW_CONFIDENCE, `the clicked corners do not fit (${quality.corner_misfit_px} px off)`);
@@ -65,6 +66,7 @@
       frame: "table: metres, x = demonstrator's left, z = forward (cubes -> papers)", cubes: each('start'), targets: each('zone'), pick_order: order,
       events: order.map((c) => ({ colour: c, t_pick_s: r2(moves[c].pick), t_place_s: r2(moves[c].place) })), quality,
       transform: { from: 'live frame: origin = clicked rectangle centre, x image-right, z toward the camera', origin: { x: r4(origin.x), z: r4(origin.z) }, forward: { x: r4(f.x), z: r4(f.z) } },
+      detected_unverified_targets: includeFourthCube && cubes.lime ? ['lime'] : [],
       left_out: zones.lime || cubes.lime ? ['lime'] : [],
     };
     return { task, reasons: [...reasons], details, quality };
@@ -90,19 +92,25 @@
   // synthetic: the state and action rows come from the simulator; only the layout, order and times come from real video.
   // -> an episode as h2r.buildEpisode makes it, plus `task` and `layout`. run also has rect and sizes (m), for the lineage.
   function build(run) {
-    const { task, reasons, details, quality } = toTask(run), { cal, events } = run.tracker;
+    const { task, reasons, details, quality } = toTask({ ...run, includeFourthCube: run.includeFourthCube === true }), { cal, events } = run.tracker;
     const gates = { perception: { pass: reasons.length === 0, reasons, details, ...quality } };
-    const base = { clip_id: run.name, source: 'live_video', synthetic: true, source_video: 'real', robot_motion: ROBOT_MOTION };
+    const base = { clip_id: run.name, source: 'live_video', synthetic: true, source_video: 'real', robot_motion: ROBOT_MOTION,
+      configuration: { include_fourth_cube: run.includeFourthCube === true, detected_colors: run.includeFourthCube ? [...COLORS, 'lime'] : [...COLORS], verified_sort_colors: [...COLORS] } };
     const calibration = { focal_px: r2(cal.intr.f), focal_source: cal.focalSource, rectangle_m: run.rect, sizes_m: run.sizes, ...quality };
     const lineage = { clip_id: run.name, timestamps: run.times.length ? [run.times[0], run.times.at(-1)] : [], calibration, events: events.slice(), transform: task && task.transform };
-    if (reasons.length) return { ...base, accepted: false, reasons, gates, task, lineage };
+    const unverified = run.includeFourthCube && run.tracker.cubes.lime ? {
+      lime: { id: 'cube-04', color: 'lime', target: null, status: 'Detected — Target Unverified',
+        position: run.tracker.cubes.lime.pos, frame: 'calibrated_table_rgb_estimate', timestamps: run.tracker.cubes.lime.track.filter(Boolean).map((p) => p.t),
+        trajectory: run.tracker.cubes.lime.track.filter(Boolean).map((p) => ({ timestamp: p.t, position: { x: p.x, y: p.h, z: p.z }, source: p.source || 'RGB estimate', uncertainty_m: p.sd ?? null })) },
+    } : {};
+    if (reasons.length) return { ...base, accepted: false, reasons, gates, task, lineage, unverified_objects: unverified };
     const layout = toLayout(task), W = CR.world, half = W.CUBE / 2, bins = layout.bins.map(([c]) => c), frameAt = (t) => run.times.findIndex((x) => x >= t - 1e-3);
     const targets = task.pick_order.map((color, i) => {
       const [, x, z] = layout.cubes.find(([c]) => c === color), e = task.events[i];
       return { color, pick: { x, y: W.TABLE.top + half, z }, place: { x: W.BIN.xs[bins.indexOf(color)], y: W.TABLE.top + W.BIN.floor + half, z: W.BIN.z }, graspFrame: frameAt(e.t_pick_s), releaseFrame: frameAt(e.t_place_s), tGrasp: e.t_pick_s, tRelease: e.t_place_s };
     });
     lineage.source_frames = [Math.min(...targets.map((t) => t.graspFrame)), targets.at(-1).releaseFrame];
-    return { ...CR.h2r.finishEpisode({ ...base, task, layout }, gates, targets, { seed: 0, bins, timestamps: run.times, lineage }), order: task.pick_order };
+    return { ...CR.h2r.finishEpisode({ ...base, task, layout }, gates, targets, { seed: 0, bins, timestamps: run.times, lineage, includeFourthCube: run.includeFourthCube === true }), order: task.pick_order, unverified_objects: unverified };
   }
   const ROBOT_MOTION = 'scripted mock policy in the Studio simulator; not copied from the hand, not GR00T, not Isaac Sim';
 

@@ -10,6 +10,7 @@
   const DEFAULT_INSTRUCTION = 'Sort the red, blue and yellow cubes into their matching bins.';
   const DEFAULTS = {
     instruction: DEFAULT_INSTRUCTION,
+    includeFourthCube: false,
     perceptionNoise: 0.006, // per-query detection noise, metres (std)
     calibrationBias: 0.005, // per-episode camera extrinsic error, metres (std)
     policyResidual: 0.004, // mock "model error" on arm joints, radians (std)
@@ -36,7 +37,12 @@
   // options.theta = post-trained policy params; options.record = keep per-control-step state/action rows.
   function applyLayout(world, layout) {
     if (!layout) return world;
-    if (layout.bins) world.bins = layout.bins.map((color, i) => ({ color, x: W().BIN.xs[i], z: W().BIN.z }));
+    if (layout.bins) {
+      const colors = layout.bins.slice();
+      if (world.configuration.include_fourth_cube && !colors.includes('lime')) colors.push('lime');
+      const xs = world.configuration.include_fourth_cube ? W().BIN.xs4 : W().BIN.xs;
+      world.bins = colors.map((color, i) => ({ color, x: xs[i], z: W().BIN.z, ...(color === 'lime' ? { positionSource: 'simulator bin slot' } : {}) }));
+    }
     for (const c of world.cubes) {
       const p = layout.cubes && layout.cubes[c.color];
       if (p) c.pos = { x: p.x, y: W().TABLE.top + W().CUBE / 2, z: p.z };
@@ -46,15 +52,16 @@
 
   function createEpisode(seed, options = {}) {
     const opts = { ...DEFAULTS, ...options };
+    if (opts.includeFourthCube && opts.instruction === DEFAULT_INSTRUCTION) opts.instruction = 'Sort the red, blue, yellow and lime cubes into their matching bins.';
     const perception = W().rng((seed ^ 0xa5a5a5) >>> 0); // separate streams: world / perception / policy
     const bias = { x: perception.gauss() * opts.calibrationBias, z: perception.gauss() * opts.calibrationBias };
     const robot = RB().makeRobot();
     return {
       seed, opts, bias, perception, robot, body: CR.handPhysics.create(robot),
-      world: applyLayout(W().makeWorld(seed), opts.layout),
+      world: applyLayout(W().makeWorld(seed, { includeFourthCube: opts.includeFourthCube, layout: opts.layout }), opts.layout),
       policy: opts.policy || G().createPolicy({ seed: (seed ^ 0x5bd1e995) >>> 0, residual: opts.policyResidual, theta: opts.theta || null }),
       rows: [], scene: [],
-      plan: G().parseInstruction(opts.instruction),
+      plan: G().parseInstruction(opts.instruction, opts.includeFourthCube),
       queue: [], events: [], latencies: [], policyCalls: 0, lastCall: null,
       prevGrip: { left: 0, right: 0 }, grasps: {}, pendingRelease: new Set(),
       done: false, success: false, failure: null,
@@ -251,11 +258,15 @@
   }
 
   function result(ep) {
+    const round = (value) => +value.toFixed(5);
     const perObject = {};
-    for (const c of ep.world.cubes) if (ep.plan.includes(c.color)) perObject[c.color] = W().cubeInBin(ep.world, c);
+    const taskColors = ep.opts.includeFourthCube ? [...W().COLORS, ...W().OPTIONAL_COLORS] : W().COLORS;
+    for (const c of ep.world.cubes) if (ep.plan.includes(c.color) && taskColors.includes(c.color)) perObject[c.color] = W().cubeInBin(ep.world, c);
     const lat = ep.latencies;
     return {
       seed: ep.seed, success: ep.success, failure: ep.failure, plan: ep.plan, perObject,
+      configuration: { include_fourth_cube: ep.opts.includeFourthCube === true, detected_colors: ep.world.cubes.map((c) => c.color), sort_colors: taskColors.slice(), verified_sort_colors: [...W().COLORS], ...(ep.world.configuration.fourth_cube_status ? { fourth_cube_status: ep.world.configuration.fourth_cube_status } : {}) },
+      unverifiedTargets: ep.world.cubes.filter((c) => c.color === 'lime' && !W().binFor(ep.world, 'lime')).map((c) => ({ color: c.color, id: 'cube-04', target: null, status: 'Detected — Target Unverified', position: [c.pos.x, c.pos.y, c.pos.z].map(round) })),
       simTime: +ep.world.t.toFixed(3), steps: ep.world.step, policyCalls: ep.policyCalls,
       grasps: ep.events.filter((e) => e.type === 'grasp').length, misses: ep.events.filter((e) => e.type === 'miss').length,
       meanLatencyMs: lat.length ? +(lat.reduce((a, b) => a + b, 0) / lat.length).toFixed(3) : 0,

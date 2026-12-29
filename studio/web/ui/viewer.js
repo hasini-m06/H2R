@@ -9,7 +9,7 @@
   const BGU_URL = 'three/addons/utils/BufferGeometryUtils.js';
   const RBOX_URL = 'three/addons/geometries/RoundedBoxGeometry.js';
   const CREASE = Math.PI / 6; // edges sharper than 30 deg keep hard normals, so panel seams stay crisp
-  const HEX = { red: 0xff6b5e, blue: 0x5f9dff, yellow: 0xf2cf5b };
+  const HEX = { red: 0xff6b5e, blue: 0x5f9dff, yellow: 0xf2cf5b, lime: 0xb8f56c };
 
   // opts.camera / opts.target: [x, y, z] to override the default view (e.g. over the robot's shoulder).
   async function init(container, opts = {}) {

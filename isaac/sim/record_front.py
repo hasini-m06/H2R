@@ -24,6 +24,7 @@ p.add_argument("--no-video", action="store_true", help="skip the 1280x720 view c
 p.add_argument("--batch", type=int, help="simulate this many seeds at once, one batch after another (default: all)")
 p.add_argument("--groot", metavar="HOST:PORT", help="a GR00T server (groot/serve.sh) replaces the scripted expert")
 p.add_argument("--disturb", action="store_true")
+p.add_argument("--include-fourth-cube", action="store_true", help="include lime as an unverified-target perception object; sorting and success scores remain the verified three-cube task")
 p.add_argument("--handover", type=int, default=0, help="with --groot (diagnostic): the scripted expert drives the first N steps, then the model")
 p.add_argument("--assist", action="store_true",
                help="with --groot: framework/models/assisted.py detects failures and lets a scripted policy recover")
@@ -48,6 +49,7 @@ if args.batch and (args.seeds[1] - args.seeds[0] + 1) % args.batch:
     p.error("the number of seeds must be a multiple of --batch")
 PREVIEW = os.environ.get("PREVIEW")
 TITLE = f"CODE RED G1 cube {args.task}ing"
+seeds = list(range(args.seeds[0], args.seeds[1] + 1))
 app = AppLauncher({"enable_cameras": bool(args.record or args.video or args.groot),
                    **({"headless": False, "visualizer": ["kit"]} if args.live else {})}).app
 
@@ -62,7 +64,16 @@ import run_record
 from recorder import ENV, Recorder
 from scene import *
 
+check_seeds(seeds)
+if args.include_fourth_cube:
+    missing_lime = [s for s in seeds if not any(colour == "lime" for colour, *_ in WEB["layouts"][str(s)]["cubes"])]
+    if missing_lime:
+        p.error(f"--include-fourth-cube needs source lime cube coordinates in every selected layout; missing for seeds {missing_lime[:5]}")
+    if learned:
+        p.error("--include-fourth-cube is detection-only until a verified lime target exists; model/policy sorting is disabled")
+
 ORDER = ("red", "blue", "yellow")
+DETECTED_ORDER = ORDER + (("lime",) if args.include_fourth_cube else ())
 SIZE, B = WEB["cube"], WEB["bin"]
 # cube minus wrist at a good grasp, before rotation (x mirrored for the right hand). y: with the wrist closer than
 # about 0.17 the fingers reach past the cube into the front wall of the bins, and far cubes are missed.
@@ -70,8 +81,6 @@ OFF = (0.016, 0.19, -0.004)
 YAW, PITCH = 0.0, 0.0  # degrees: fingers turned inward / tipped down, so they stay clear of the bin walls
 MAX_STEPS = 3600
 SETTLE = 60  # steps from the reset pose to idle, before the first recorded frame or policy query
-seeds = list(range(args.seeds[0], args.seeds[1] + 1))
-check_seeds(seeds)
 n = 1 if args.play else args.batch or (min(len(seeds), 16) if args.live else len(seeds))
 half, wall = B["inner"], B["wall"]
 outer = 2 * (half + wall)
@@ -79,9 +88,9 @@ outer = 2 * (half + wall)
 PARTS = [("floor", (0, 0, B["floor"] / 2), (outer, outer, B["floor"]))] + [
     (f"w{k}", (dx * (half + wall / 2), dy * (half + wall / 2), B["height"] / 2), (sx, sy, B["height"]))
     for k, (dx, dy, sx, sy) in enumerate([(-1, 0, wall, outer), (1, 0, wall, outer), (0, -1, outer, wall), (0, 1, outer, wall)])]
-NAMES = [f"cube_{c}" for c in ORDER] + ([f"extra_{c}" for c in ORDER] if args.disturb and args.task == "sort" else [])
+NAMES = [f"cube_{c}" for c in DETECTED_ORDER] + ([f"extra_{c}" for c in ORDER] if args.disturb and args.task == "sort" else [])
 M = len(NAMES)
-COLOUR = [k % 3 for k in range(M)]
+COLOUR = [ORDER.index(c) if c in ORDER else 0 for c in DETECTED_ORDER] + ([k % 3 for k in range(3)] if args.disturb and args.task == "sort" else [])
 PARK = [(-0.2 + 0.2 * (k % 3), -0.5, 0.1) for k in range(M)]  # extras wait on a shelf under the robot
 
 
@@ -95,12 +104,17 @@ cfg.table = box("Table", (0.0, 0.35, TOP - 0.025), (0.84, 0.54, 0.05), tuple(arg
 if args.light != 1:
     cfg.light.spawn.intensity *= args.light
 for k, name in enumerate(NAMES):
-    c = ORDER[COLOUR[k]]
-    setattr(cfg, name, cube(name.title(), (0.2 * (COLOUR[k] - 1), 0.5 + 0.1 * (k // 3), TOP + SIZE / 2), SIZE,
+    c = DETECTED_ORDER[k] if k < len(DETECTED_ORDER) else ORDER[COLOUR[k]]
+    if c == "lime":
+        _, x, y = next(item for item in WEB["layouts"][str(seeds[0])]["cubes"] if item[0] == "lime")
+        initial_xy = (-x, y)
+    else:
+        initial_xy = (0.2 * (COLOUR[k] - 1), 0.5 + 0.1 * (k // 3))
+    setattr(cfg, name, cube(name.title(), (*initial_xy, TOP + SIZE / 2), SIZE,
                             tuple(min(1.0, v * args.cube_shade) for v in RGB[c])))
-if M > 3:
+if M > len(DETECTED_ORDER):
     cfg.shelf = box("Shelf", (0.0, -0.5, 0.05), (0.6, 0.12, 0.05), (0.2, 0.2, 0.2))
-for i, c in enumerate(ORDER):  # kinematic so each env can have its own bin colour order
+for i, c in enumerate(ORDER):  # only bins with verified targets are instantiated
     for part, _, size in PARTS:
         setattr(cfg, f"bin_{c}_{part}", RigidObjectCfg(
             prim_path=f"{{ENV_REGEX_NS}}/Bin_{c}_{part}",
@@ -128,6 +142,7 @@ env = make_env(cfg, viewer)
 print(f"{TITLE}: simulator ready", flush=True)
 client = None
 sent, first_sent = [None] * n, [None] * n  # per env: the camera frame last / first sent to the policy
+policy_action_count = [0] * n
 RUN_MODE = "assisted" if args.assist else "model" if learned else "scripted"
 GIT = run_record.git_info()
 
@@ -137,7 +152,9 @@ def ask(e, state, frame, text):
     sent[e] = frame.copy()
     if first_sent[e] is None:
         first_sent[e] = sent[e]
-    return client.get_action(state, frame, text)
+    action = client.get_action(state, frame, text)
+    policy_action_count[e] += 1
+    return action
 
 
 if args.groot:
@@ -462,7 +479,10 @@ def episode(batch):
         place(f"cube_{c}", torch.cat([x_y, T((TOP + SIZE / 2,)).expand(n, 1)], 1))
         for part, off, _ in PARTS:
             place(f"bin_{c}_{part}", torch.cat([bins[:, i], T((TOP,)).expand(n, 1)], 1) + T(off))
-    for k in range(3, M):
+    if args.include_fourth_cube:
+        lime_xy = T([next((-x, y) for colour, x, y in WEB["layouts"][str(s)]["cubes"] if colour == "lime") for s in batch])
+        place("cube_lime", torch.cat([lime_xy, T((TOP + SIZE / 2,)).expand(n, 1)], 1))
+    for k in range(len(DETECTED_ORDER), M):
         place(NAMES[k], T(PARK[k]).expand(n, 3))
     rest = torch.cat([idle[0], QW, idle[1], QW, torch.zeros(24)]).expand(n, 38).to(dev)
     for _ in range(SETTLE):  # every episode, recorded or evaluated, starts from the same pose
@@ -471,6 +491,29 @@ def episode(batch):
         env.sim.render()  # otherwise the first recorded frame predates the camera pose
         for cam in cams.values():
             cam.update(0.0, force_recompute=True)
+
+    # Snapshot measured state after reset, placements and settling, before any policy action.
+    measured = read_state(env).cpu().numpy()
+    base_pos = robot.data.root_pos_w.torch.cpu().numpy() - org.numpy()
+    base_quat = robot.data.root_quat_w.torch.cpu().numpy()
+    settled_cubes = cube_positions().numpy()
+    expected_robot_state = torch.cat([idle[0], QW, idle[1], QW, torch.zeros(24)]).cpu().numpy()
+    initial_states = []
+    for e, seed in enumerate(batch):
+        layout = WEB["layouts"][str(seed)]
+        expected_cubes, expected_bins, actual_bins = {}, {}, {}
+        for colour, x, y in layout["cubes"]:
+            expected_cubes[colour] = np.array([-x, y, TOP + SIZE / 2], dtype=float)
+        for colour, x, y in layout["bins"]:
+            expected_bins[colour] = np.array([-x, y, TOP], dtype=float)
+            floor_pos = env.scene[f"bin_{colour}_floor"].data.root_pos_w.torch[e].cpu().numpy() - org[e].numpy()
+            actual_bins[colour] = floor_pos - np.array([0.0, 0.0, B["floor"] / 2])
+        actual_cubes = {DETECTED_ORDER[k]: settled_cubes[e, k] for k in range(len(DETECTED_ORDER))}
+        initial = run_record.initial_state_record(measured[e], base_pos[e], base_quat[e], expected_robot_state,
+                                                  actual_cubes, expected_cubes, actual_bins, expected_bins)
+        if not initial["verification"]["verified"]:
+            raise RuntimeError(f"seed {seed}: reset/settling verification failed: {initial['verification']}")
+        initial_states.append(initial)
 
     present = torch.zeros(n, M, dtype=torch.bool)
     present[:, :3] = True
@@ -489,8 +532,8 @@ def episode(batch):
     logs = [{"state": [], "action": [], "frames": []} for _ in range(n)]
     rec = Recorder() if args.video and not (PREVIEW or args.live) else None  # live must not overwrite saved videos
     results, records = [None] * n, [None] * n
-    sent[:], first_sent[:] = [None] * n, [None] * n
-    colours = [ORDER[c] for c in COLOUR]
+    sent[:], first_sent[:], policy_action_count[:] = [None] * n, [None] * n, [0] * n
+    colours = list(DETECTED_ORDER) + ([ORDER[k % 3] for k in range(3)] if args.disturb and args.task == "sort" else [])
     trackers = [run_record.Tracker(colours, {c: bins[e, i].numpy() for i, c in enumerate(ORDER)} if args.task == "sort" else None,
                                    OFF, half, TOP + B["height"] + SIZE / 2) for e in range(n)]
     hands_shut = [c.numpy() for c in closed]
@@ -506,13 +549,22 @@ def episode(batch):
             "attempts": planner.attempts[e], "attempt_log": planner.history[e], "events": events[e], "steps": end,
             "start": [[round(float(v), 3) for v in q] for q in start_xy[e]],
             "final": {NAMES[k]: [round(float(v), 3) for v in pos[e, k]] for k in there}}
+        if args.include_fourth_cube:
+            r["unverified_objects"] = [{"id": "cube-04", "color": "lime", "target": None,
+                                         "status": "Detected — Target Unverified",
+                                         "position": [round(float(v), 5) for v in pos[e, NAMES.index("cube_lime")]]}]
         track = trackers[e]
         labels = track.finish(end, pos[e].numpy(), ok)
         retries = sum(max(0, track.attempts[k] - 1) for k in there)
         if learned:  # the planner never ran: count what the hands did
             r.update(attempts=sum(track.attempts), retries=retries)
-        records[e] = record(e, end, r, [{"color": colours[k], "outcome": "sorted" if ok[k] else "failed", "label": labels[k],
-                                         "attempts": track.attempts[k]} for k in there], retries)
+        cube_records = [{"color": colours[k], "outcome": "sorted" if ok[k] else "failed", "label": labels[k],
+                         "attempts": track.attempts[k], "in_correct_bin": bool(ok[k]),
+                         "final_position": [round(float(v), 5) for v in pos[e, k]],
+                         "verified_pick_place": run_record.verified_pick_place(track.events, colours[k], bool(ok[k]), k)}
+                        for k in there]
+        r["verified_pick_place_count"] = sum(c["verified_pick_place"] for c in cube_records)
+        records[e] = record(e, end, r, cube_records, retries, initial_states[e])
         if args.assist:  # learned_success only if the layer never changed an action
             r["outcome"] = assist[e].end_episode(r["success"])
             r["assist_events"] = assist[e].episodes[-1]["events"]
@@ -533,7 +585,7 @@ def episode(batch):
             write_npz(Path(args.dump) / f"{args.task}_{batch[e]:05d}.npz", state=data["state"], action=data["action"],
                       seed=batch[e], task=args.task, cubes=start_xy[e].numpy(), bins=task_bins[e].numpy())
 
-    def record(e, end, r, cubes, retries):
+    def record(e, end, r, cubes, retries, initial_state):
         seed, lay = batch[e], WEB["layouts"][str(batch[e])]
         return {
             "schema": "code-red/run@1", "run_id": run_record.new_id(RUN_MODE, args.task, seed),
@@ -544,8 +596,13 @@ def episode(batch):
             "layout": {"cubes": lay["cubes"], "bins": lay["bins"], "pick_order": lay.get("pick_order")},
             "variation": {"light": args.light, "table": args.table_color, "cube_shade": args.cube_shade},
             "source": run_record.source(lay, seed), "success": r["success"], "cubes": cubes,
+            "configuration": {"include_fourth_cube": args.include_fourth_cube, "verified_sort_colors": list(ORDER)},
+            "unverified_objects": r.get("unverified_objects", []),
             "attempts": sum(trackers[e].attempts), "retries": retries, "drops": trackers[e].drops, "falls": None,
-            "time_s": end / 20, "events": sorted(trackers[e].events, key=lambda v: v["t"])}
+            "time_s": end / 20, "events": sorted(trackers[e].events, key=lambda v: v["t"]),
+            "policy_action_count": policy_action_count[e], "initial_state": initial_state,
+            "cubes_in_correct_bins": r["cubes_correct"], "verified_pick_place_count": r["verified_pick_place_count"],
+            "final_positions": {NAMES[k]: [round(float(v), 5) for v in pos[e, k]] for k in range(M)}}
 
     pos = cube_positions()
     checkpoint, policy = None, {"kind": "scripted", "name": "record_front planner"}
@@ -571,6 +628,14 @@ def episode(batch):
         for e in range(n):  # already at idle: plan on the first step
             planner.start(e, "home")
             planner.t[e] = PHASES[ID["home"]][1]
+
+    if RUN_MODE in ("model", "assisted") and not getattr(isaaclab, "FAKE", False):
+        probe = {"mode": RUN_MODE, "policy": policy, "checkpoint": checkpoint, "git": GIT,
+                 "args": run_record.public_args(sys.argv[1:]), "policy_action_count": 1,
+                 "initial_state": initial_states[0], "final_positions": {}, "cubes": [], "events": []}
+        why = run_record.validate_model_provenance(probe)
+        if why:
+            raise RuntimeError(f"model evaluation provenance unavailable: {why}")
 
     queues, streak = [[] for _ in range(n)], [0] * n
     assist = [assist_policy(e, bins) for e in range(n)] if args.assist else None
@@ -621,6 +686,7 @@ def episode(batch):
                     done_at[e] = None  # the model undid its own sort: keep counting what it does next
         elif args.policy:
             a = bc.act(read_state(env), start_xy.to(dev), task_bins.to(dev), step)
+            policy_action_count[:] = [count + 1 for count in policy_action_count]
         else:
             for e in range(n):
                 planner.replan_if_changed(e, pos, wr)
@@ -633,10 +699,14 @@ def episode(batch):
             planner.step()
             cmd = planner.ref + fix
             a = torch.cat([cmd[:, 0], planner.quat[:, 0], cmd[:, 1], planner.quat[:, 1], planner.h], 1).to(dev)
-        hands = a[:, 14:].cpu().numpy()
+        # Use measured hand joints from the preceding physics step, not the desired action.
+        # Closure is projected between the explicit open (zero) and closed command poses.
+        observed_hands = read_state(env)[:, 14:].cpu().numpy()
         for e in range(n):
             if results[e] is None and done_at[e] is None:  # frozen once solved; a disturbance reopens it
-                shut = [float(hands[e] @ c / (c @ c)) for c in hands_shut]
+                open_pose = np.zeros(24, dtype=float)
+                shut = [run_record.closure_fraction(observed_hands[e, slots], open_pose[slots], hands_shut[h][slots])
+                        for h, slots in enumerate((L_HAND, R_HAND))]
                 trackers[e].update(step, pos[e].numpy(), wr[e].numpy(), shut,
                                    correct(e, pos, present, bins), present[e].numpy())
         if args.record or args.dump:  # observation t is read before action t is applied
@@ -693,7 +763,7 @@ def episode(batch):
             try:
                 run_record.write(records[e], rec.paths.get(e) if rec else None, first_sent[e])
             except OSError as err:
-                print(f"{TITLE}: run record for seed {batch[e]} not written: {err}", flush=True)
+                raise RuntimeError(f"run record for seed {batch[e]} not written: {err}") from err
     return results
 
 
@@ -714,7 +784,7 @@ def report(results):
         first_try = sum(r["success"] and r["attempts"] <= r["cubes_present"] for r in results)
     print(f"{label} task={results[0]['task']} episodes={len(results)} full_success={sum(r['success'] for r in results)}"
           f" cubes={sum(r['cubes_correct'] for r in results)}/{sum(r['cubes_present'] for r in results)}"
-          f" first_try={first_try}", flush=True)
+          f" first_try={first_try} verified_pick_place={sum(r.get('verified_pick_place_count', 0) for r in results)}", flush=True)
     if args.assist:
         count = lambda outcome: sum(r["outcome"] == outcome for r in results)
         print(f"ASSIST episodes={len(results)} learned_success={count('learned_success')}"

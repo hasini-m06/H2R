@@ -4,7 +4,7 @@
 #   ./g1_pipeline.sh                  the whole chain; waits for a free GPU first. Re-run to resume.
 #   ./g1_pipeline.sh --eval           closed loop: serve each trained model in turn and let it drive the sim
 # env: RUN (output dir, default data/g1/run2), TRAIN_ON ("human control", in that order), MAX_STEPS (6000, each),
-#      GPU_MAX_USED (MiB, 3000), TRAIN_LAST (last control training seed, 1179), PORT (5556)
+#      GPU_MAX_USED (MiB, 3000), TRAIN_LAST (last control training seed, 1179), PORT (5556), ASSIST=1 (assisted eval)
 # Two models, equal episode counts and steps:
 #   control  train 1000-1179 (the first 24 also check the first-try rate), test 1180-1195 (layouts.json)
 #   human    train 20000-20006 (video clips) + 21000-21195 (jittered), test 20007-20008 + 22000-22013 (held-out clips)
@@ -59,17 +59,19 @@ count() { find "$1" -maxdepth 1 -name 'episode_*.npz' 2>/dev/null | wc -l; }
 # shortcut: batches after a gap are recorded again; skip them one by one if gaps ever happen
 record() {
   local name=$1 split=$2 first=$3 last=$4; shift 4
-  local done_mark="$RUN/logs/$name-$split-$first.done" dir="$RUN/raw/$name/$split"
+  local done_mark="$RUN/logs/$name-$split-$first.done" dir="$RUN/raw/$name/$split" log
   local batch=$((last - first + 1)) s=$first prev="" arg
   for arg in "$@"; do [ "$prev" != --batch ] || batch=$arg; prev=$arg; done
   while [ "$s" -le "$last" ] && [ -f "$RUN/logs/front_sort_${s}_$name-$split.json" ]; do s=$((s + batch)); done
   if [ "$s" -gt "$last" ]; then touch "$done_mark"; say "$name $split $first-$last already recorded"; return 0; fi
   wait_gpu
   say "recording $name $split seeds $s-$last -> $dir"
+  log="$RUN/logs/$name-$split-$s.log"
   # record_front writes one result JSON per batch into the current directory
   if (cd "$RUN/logs" && "$ISAAC_PY" -u "$SIM/record_front.py" --task sort --seeds "$s" "$last" --record "$dir" \
-        --tag "$name-$split" "$@" </dev/null 2>&1 | tee -a "$name-$split-$s.log") \
+        --tag "$name-$split" "$@" </dev/null 2>&1 | tee "$log") \
       && [ -f "$RUN/logs/front_sort_$((last - batch + 1))_$name-$split.json" ]; then
+    complete "$log" $(((last - s + batch) / batch)) EXPERT
     touch "$done_mark"
   else
     die "recording $name $split did not finish; $(count "$dir") episodes are on disk. Re-run to continue"
@@ -102,17 +104,18 @@ convert() {
   done
 }
 
-# record_front prints one EXPERT / MODEL / ASSISTED line per batch (by who drove), so fewer lines than batches means
-# it stopped early. The extra "ASSIST episodes=" line is not a batch.
-RESULT='^(EXPERT|MODEL|ASSISTED) '
-complete() {  # LOG BATCHES
+# record_front prints one mode label per batch; the exact expected label is required.
+complete() {  # LOG BATCHES EXPERT|MODEL|ASSISTED
+  local expected=$3
   local got
-  got=$(grep -cE "$RESULT" "$1") || true
-  [ "$got" = "$2" ] || die "incomplete results ($got of $2 batches), see $1"
+  case "$expected" in EXPERT|MODEL|ASSISTED) ;; *) die "invalid expected result mode: $expected" ;; esac
+  got=$(grep -cE "^$expected " "$1") || true
+  [ "$got" = "$2" ] || die "incomplete $expected results ($got of $2 batches), see $1"
 }
 
 evaluate() {  # SET (control|human)
-  local set=$1 port="${PORT:-5556}" server range
+  local set=$1 port="${PORT:-5556}" server range expected=MODEL assist_args=()
+  if [ "${ASSIST:-0}" = "1" ]; then expected=ASSISTED; assist_args=(--assist); fi
   wait_gpu
   mkdir -p "$RUN/eval/$set"
   (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && die "port $port is already in use (set PORT)"
@@ -128,8 +131,8 @@ evaluate() {  # SET (control|human)
     read -r first last batch <<<"$range"
     [ -z "${ONLY:-}" ] || [ "$first" = "$ONLY" ] || continue  # ONLY=22000 reruns just that range
     (cd "$RUN/eval/$set" && CODERED_VIDEOS="$RUN/eval/$set/videos" "$ISAAC_PY" -u "$SIM/record_front.py" --task sort \
-       --seeds "$first" "$last" --batch "$batch" --groot "127.0.0.1:$port" </dev/null 2>&1 | tee "eval-$first.log")
-    complete "$RUN/eval/$set/eval-$first.log" $(((last - first + 1) / batch))
+       --seeds "$first" "$last" --batch "$batch" --groot "127.0.0.1:$port" "${assist_args[@]}" </dev/null 2>&1 | tee "eval-$first.log")
+    complete "$RUN/eval/$set/eval-$first.log" $(((last - first + 1) / batch)) "$expected"
   done
   kill "$server"; wait "$server" 2>/dev/null || true
   trap - EXIT
@@ -144,7 +147,7 @@ case "${1:-}" in
     for set in $TRAIN_ON; do
       if [ -d "$RUN/ckpt/$set" ]; then evaluate "$set"; else say "no $set model yet, skipped"; fi
     done
-    grep -HE "$RESULT" "$RUN"/eval/*/eval-*.log || die "no results"
+    grep -HE '^(MODEL|ASSISTED) ' "$RUN"/eval/*/eval-*.log || die "no results"
     exit 0 ;;
   "") ;;
   *) die "usage: ./g1_pipeline.sh [--check | --eval]" ;;

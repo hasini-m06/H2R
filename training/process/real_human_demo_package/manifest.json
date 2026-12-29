@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "dataset": "real_human_demonstrations",
+  "gate_policy": {
+    "required_gates": [
+      "perception",
+      "retarget",
+      "physics",
+      "integrity"
+    ],
+    "verdict": "PASS on every gate",
+    "accepted_field_required": true
+  },
+  "counts": {
+    "approved_real_human_clips": 0,
+    "usable_reconstruction_and_tracking": 0,
+    "approved_clips_missing_expected_outputs": 0,
+    "verified_layouts": 0
+  },
+  "split_policy": "layout-grouped; unassigned unless at least three verified layouts are available",
+  "verified_layout_ids": [],
+  "clips": []
+}

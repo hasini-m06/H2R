@@ -34,7 +34,7 @@ class Pipeline(Base):
         py = stub(self.tmp / "isaac", '''shift 2
 while [ $# -gt 0 ]; do case $1 in --seeds) s=$2 l=$3;; --tag) tag=$2;; --batch) b=$2;; esac; shift; done
 echo "$s $l" >>calls
-for ((i = 0; s <= l && i < ${STOP:-99}; i++, s += b)); do : >front_sort_${s}_$tag.json; done''')
+for ((i = 0; s <= l && i < ${STOP:-99}; i++, s += b)); do : >front_sort_${s}_$tag.json; echo "EXPERT task=sort seed=$s"; done''')
         logs = self.tmp / "run/logs"
         logs.mkdir(parents=True)
         mark = logs / "human-train-10.done"
@@ -68,8 +68,12 @@ for ((i = 0; s <= l && i < ${STOP:-99}; i++, s += b)); do : >front_sort_${s}_$ta
     def test_eval_needs_every_batch(self):
         log = self.tmp / "eval.log"
         log.write_text("EXPERT a\nMODEL b\nASSISTED c\nASSIST episodes=1\n")
-        self.assertEqual(self.sh(f"complete {log} 3").returncode, 0)
-        self.assertNotEqual(self.sh(f"complete {log} 4").returncode, 0)
+        for mode in ("EXPERT", "MODEL", "ASSISTED"):
+            self.assertEqual(self.sh(f"complete {log} 1 {mode}").returncode, 0)
+            for wrong in ({"EXPERT", "MODEL", "ASSISTED"} - {mode}):
+                self.assertNotEqual(self.sh(f"complete {log} 1 {wrong}").returncode, 0, f"accepted {wrong} for {mode}")
+        self.assertNotEqual(self.sh(f"complete {log} 2 MODEL").returncode, 0, "incomplete expected mode count")
+        self.assertNotEqual(self.sh(f"complete {log} 1 OTHER").returncode, 0, "arbitrary mode must be rejected")
 
 
 class TrainSh(Base):

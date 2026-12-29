@@ -46,15 +46,63 @@ class Tracker(unittest.TestCase):
 
     def test_placed(self):
         t, labels = self.play(self.carry((*BINS["red"], 1.01)))
-        self.assertEqual((labels, t.attempts, t.drops, self.kinds(t)), ([None], [1], 0, ["grasp", "place"]))
+        self.assertEqual((labels, t.attempts, t.drops, self.kinds(t)), ([None], [1], 0, ["grasp", "release", "place"]))
+        self.assertTrue(run_record.verified_pick_place(t.events, "red", True))
 
     def test_wrong_bin(self):
         t, labels = self.play(self.carry((*BINS["blue"], 1.01)))
-        self.assertEqual((labels, t.drops, self.kinds(t)), (["wrong bin"], 0, ["grasp", "wrong_bin"]))
+        self.assertEqual((labels, t.drops, self.kinds(t)), (["wrong bin"], 0, ["grasp", "release", "wrong_bin"]))
 
     def test_dropped(self):
         t, labels = self.play(self.carry((0.1, 0.25, REST)))
-        self.assertEqual((labels, t.attempts, t.drops, self.kinds(t)), (["dropped"], [1], 1, ["grasp", "drop"]))
+        self.assertEqual((labels, t.attempts, t.drops, self.kinds(t)), (["dropped"], [1], 1, ["grasp", "release", "drop"]))
+
+    def test_bin_placement_without_grasp_is_not_a_verified_pick_and_place(self):
+        t = run_record.Tracker(["red"], BINS, OFF, 0.05, 1.07)
+        t.finish(10, np.array([(*BINS["red"], 1.01)]), [True])
+        self.assertEqual(self.kinds(t), ["place"])
+        self.assertFalse(run_record.verified_pick_place(t.events, "red", True))
+
+    def test_a_later_disturbance_invalidates_the_earlier_verified_place(self):
+        events = [{"t": 1, "type": "grasp", "cube": "red", "cube_index": 0},
+                  {"t": 2, "type": "release", "cube": "red", "cube_index": 0},
+                  {"t": 3, "type": "place", "cube": "red", "cube_index": 0},
+                  {"t": 4, "type": "disturb", "cube": "red", "cube_index": 0}]
+        self.assertFalse(run_record.verified_pick_place(events, "red", True, 0))
+
+    def test_closure_projection_and_model_provenance_fail_closed(self):
+        opened, closed = np.zeros(4), np.array([1.0, 2.0, 0.0, -1.0])
+        np.testing.assert_allclose([run_record.closure_fraction(opened, opened, closed),
+                                    run_record.closure_fraction(closed * 0.8, opened, closed)], [0.0, 0.8])
+        record = {"mode": "model", "policy": {"kind": "groot", "name": "trained"},
+                  "checkpoint": {"name": "control/checkpoint-10", "sha256": "a" * 64}, "git": {"sha": "b" * 40},
+                  "args": ["--groot", "127.0.0.1:5555"], "policy_action_count": 3,
+                  "initial_state": {"verification": {"verified": True}}, "final_positions": {"cube_red": [0, 0, 1]},
+                  "cubes": [{"color": "red", "final_position": [0, 0, 1]}], "events": []}
+        self.assertIsNone(run_record.validate_model_provenance(record))
+        wrong_mode = {**record, "mode": "scripted"}
+        self.assertIn("not a model", run_record.validate_model_provenance(wrong_mode))
+        no_hash = {**record, "checkpoint": {"name": "checkpoint-10"}}
+        self.assertIn("SHA-256", run_record.validate_model_provenance(no_hash))
+        no_actions = {**record, "policy_action_count": 0}
+        self.assertIn("get_action", run_record.validate_model_provenance(no_actions))
+        with tempfile.TemporaryDirectory() as d:
+            missing = {**record, "simulator": "isaac", "checkpoint": None}
+            with self.assertRaisesRegex(ValueError, "checkpoint name"):
+                run_record.write(missing, root=d)
+
+    def test_initial_state_reset_checks_verify_idle_robot_cubes_and_bins(self):
+        state = np.zeros(38, dtype=float)
+        state[0:3], state[3:7], state[7:10], state[10:14] = [0, 0, 1], [0, 0, 0, 1], [0.2, 0, 1], [0, 0, 0, 1]
+        cubes = {"red": np.array([0, 0, 1.01])}
+        bins = {"red": np.array([0.1, 0.2, 0.98])}
+        snapshot = run_record.initial_state_record(state, [0, 0, 0], [0, 0, 0, 1], state,
+                                                   cubes, cubes, bins, bins)
+        self.assertTrue(snapshot["verification"]["verified"])
+        wrong = run_record.initial_state_record(state, [0, 0, 0], [0, 0, 0, 1], state,
+                                                {"red": [0.1, 0, 1.01]}, cubes, bins, bins)
+        self.assertFalse(wrong["verification"]["verified"])
+        self.assertFalse(wrong["verification"]["cubes_match_layout"])
 
     def test_slipping_out_of_a_shut_hand_is_a_drop(self):
         t, labels = self.play([(START, 0.0, None), (START, 1.0, None), ((0.1, 0.22, 1.15), 1.0, None)]

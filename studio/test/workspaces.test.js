@@ -26,7 +26,8 @@ test('overview and shared sidebar route to existing workspaces without opening s
   assert.match(nav, /a\.href = `\$\{page\}\.html`/);
   assert.match(html, /href="simulation\.html"[^>]*><span class="d-icon"[^>]*>▷<\/span><strong>Rollouts<\/strong>/);
   assert.doesNotMatch(script, /new WebSocket|new EventSource|getUserMedia|phone\/stream|\/ws(?:['"`])/);
-  assert.match(main, /win\.loadURL\(PAGES\.workspaces\)/);
+  assert.match(main, /workspaces: 'app:\/\/code-red\/web\/workspaces\.html'/);
+  assert.match(main, /win\.loadURL\(PAGES\.simulator\)/);
   assert.match(main, /if \(permission === 'serial'\) return \/\^app:/);
 });
 

@@ -28,15 +28,17 @@
   };
 
   // "System 2": colours in order of first mention; none mentioned -> default order.
-  function parseInstruction(text) {
+  function parseInstruction(text, includeFourthCube = false) {
     const found = [];
-    const re = /\b(red|blue|yellow)\b/gi;
+    // Explicit lime/green mentions stay actionable for the policy's observation parser too;
+    // the mode only controls the no-colour default and whether the object exists in the scene.
+    const re = /\b(red|blue|yellow|lime|green)\b/gi;
     let m;
     while ((m = re.exec(String(text || ''))) !== null) {
-      const c = m[1].toLowerCase();
+      const raw = m[1].toLowerCase(), c = raw === 'green' ? 'lime' : raw;
       if (!found.includes(c)) found.push(c);
     }
-    return found.length ? found : ['red', 'blue', 'yellow'];
+    return found.length ? found : includeFourthCube ? ['red', 'blue', 'yellow', 'lime'] : ['red', 'blue', 'yellow'];
   }
 
   const dxz = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);

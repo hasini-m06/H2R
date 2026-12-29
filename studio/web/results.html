@@ -20,6 +20,14 @@ th,td{text-align:left;vertical-align:top;padding:5px 6px;border-bottom:1px solid
 .missing{color:var(--amber);font:12px monospace}.log{font:12px monospace;color:var(--muted);overflow-wrap:anywhere}
 .videos{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px}figure{margin:0}video{width:100%;background:#000}
 figcaption{font:11px monospace;color:var(--muted)}summary{cursor:pointer;padding:6px 0}
+.g1-result-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:7px;margin:8px 0}
+.g1-result-metric,.g1-result-row{border:1px solid var(--line);border-radius:4px;padding:7px 9px;background:#0d1211}
+.g1-result-metric span,.g1-result-metric strong{display:block}.g1-result-metric span,.g1-result-meta,.g1-result-row small{color:var(--muted);font:11px monospace}
+.g1-result-metric strong{font-size:14px;margin-top:3px}.g1-result-select-row{display:flex;align-items:center;gap:8px;margin:8px 0}
+.g1-result-select-row label{color:var(--muted);font:11px monospace}.g1-result-select-row select{max-width:100%;background:#151d1b;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.g1-result-title{font-weight:650}.g1-result-subtitle,.g1-result-meta{margin:4px 0}.g1-result-details{display:grid;gap:5px}
+.g1-result-row{display:grid;grid-template-columns:minmax(100px,1fr) auto minmax(100px,auto);gap:10px;align-items:center;font-size:12px}
+@media(max-width:520px){.g1-result-row{grid-template-columns:1fr auto}.g1-result-row small{grid-column:1/-1}}
 </style>
 </head>
 <body>
@@ -30,7 +38,7 @@ figcaption{font:11px monospace;color:var(--muted)}summary{cursor:pointer;padding
   <p id="loading" role="status">Loading…</p>
   <p class="notice" id="unreachable" hidden>The repository files are not reachable from here. Open this page in the desktop app (View → Results), or serve the repository root over http.</p>
   <section aria-labelledby="h-runs"><h2 id="h-runs">Sorting runs</h2><div id="runs"></div></section>
-  <section aria-labelledby="h-scores"><h2 id="h-scores">Scores: learned and assisted are counted separately</h2><div id="so101"></div><div id="g1"></div></section>
+  <section aria-labelledby="h-scores"><h2 id="h-scores">Scores: learned and assisted are counted separately</h2><div id="so101"></div><div id="g1"></div><div id="g1-top30"></div></section>
   <section aria-labelledby="h-status"><h2 id="h-status">Training status (last log line)</h2><div id="status"></div></section>
   <section aria-labelledby="h-videos"><h2 id="h-videos">Evaluation videos</h2><div id="videos"></div></section>
   <section aria-labelledby="h-knowledge"><h2 id="h-knowledge">Task knowledge</h2><div id="knowledge"></div></section>
@@ -38,7 +46,9 @@ figcaption{font:11px monospace;color:var(--muted)}summary{cursor:pointer;padding
 </main>
 <script src="core/run-record.js"></script>
 <script src="core/results.js"></script>
+<script src="core/g1-dashboard.js"></script>
 <script src="ui/results.js"></script>
+<script src="ui/g1-top-results.js"></script>
 <script src="ui/nav.js"></script>
 </body>
 </html>

@@ -79,7 +79,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
           <select id="preset"><option value="zero">zero</option><option value="nominal" selected>nominal</option><option value="degraded">degraded ×2</option><option value="stress">stress ×3</option></select>
         </div>
         <div class="row">
-          <button class="primary" id="run">Run episode</button><button id="pause">Pause / resume</button>
+          <button class="primary" id="run">Run episode</button><button id="new-layout">New layout</button><button id="pause">Pause / resume</button>
           <select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
         </div>
         <div class="row"><button id="record">Record episode (WebM)</button></div>
@@ -92,7 +92,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
         <div class="row"><label for="light">lighting</label><input id="light" type="range" min="0.3" max="2" step="0.05" value="1"><span class="mono" id="light-val"></span></div>
         <div class="row"><label for="shade">cube shade</label><input id="shade" type="range" min="0.5" max="1.4" step="0.05" value="1"><span class="mono" id="shade-val"></span></div>
         <div class="row"><label for="table">table colour</label><input id="table" type="color" value="#6b5a45" style="width:56px;padding:2px"><button id="reset">Reset</button></div>
-        <p class="hint">Lighting and colours are visual only here: the mock policy reads simulated state, not pixels. Cubes stay red, blue and yellow. Same settings in Isaac:</p>
+        <p class="hint">Lighting and colours are visual only here: the mock policy reads simulated state, not pixels. The default task has red, blue and yellow; the shared toggle adds a seeded lime cube and matching bin.</p>
         <code id="flags"></code>
       </div>
       <div class="card" style="margin-top:14px">
@@ -142,6 +142,7 @@ footer{margin-top:16px;color:var(--muted);font-size:12px}
   <footer>Contract: <code>Observation2D → Pose3D → SkillEvents → Action43D → EpisodeResult</code>. Tests: <code>node --test</code> in this folder.</footer>
 </main>
 <script type="importmap">{"imports":{"three":"../node_modules/three/build/three.module.js","three/addons/":"../node_modules/three/examples/jsm/"}}</script>
+<script src="core/cube-mode.js"></script>
 <script src="core/run-record.js"></script>
 <script src="core/physics.js"></script>
 <script src="core/physics-grasp.js"></script>

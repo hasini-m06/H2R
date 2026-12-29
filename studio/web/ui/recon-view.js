@@ -20,9 +20,9 @@
   function coordinateLines(color, position, uncertainty = null, source = 'RGB estimate', yaw = null) {
     const id = CUBE_IDS[color] || `cube-${color}`;
     const xyz = tableXYZ(position);
-    if (!xyz) return [id, 'XYZ unavailable', '', '', source];
-    const quality = [source, finite(yaw) ? `yaw ${(Number(yaw) * 180 / Math.PI).toFixed(0)}°` : null,
+    const quality = [color === 'lime' ? `Detected — Target Unverified · ${source}` : source, finite(yaw) ? `yaw ${(Number(yaw) * 180 / Math.PI).toFixed(0)}°` : null,
       finite(uncertainty) ? `σZ ${Number(uncertainty).toFixed(3)} m` : null].filter(Boolean).join(' · ');
+    if (!xyz) return [id, 'XYZ unavailable', '', '', quality];
     return [id, `X: ${xyz.x.toFixed(3)} m`, `Y: ${xyz.y.toFixed(3)} m`, `Z: ${xyz.z.toFixed(3)} m`,
       quality];
   }
@@ -176,6 +176,7 @@
       const camMesh = keep(new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.1, 4), mat(0x72dfe0)));
       camMesh.position.set(camPos.x, camPos.y, camPos.z);
       for (const [color, c] of Object.entries(recon.cubes)) {
+        if (color === 'lime' && !CR.cubeMode?.includeFourthCube) continue;
         line(c.track.filter(Boolean), HEX[color], 0.55);
         cubes[color] = keep(new THREE.Mesh(new THREE.BoxGeometry(W.CUBE, W.CUBE, W.CUBE), mat(HEX[color])));
         rays[color] = line([camPos, camPos], HEX[color], 0.35);
@@ -190,6 +191,7 @@
       if (!data || !data.recon || !data.recon.ok) return;
       const { recon, clip } = data;
       for (const [color, c] of Object.entries(recon.cubes)) {
+        if (color === 'lime' && !CR.cubeMode?.includeFourthCube) continue;
         const p = c.track[k];
         cubes[color].visible = !!p;
         rays[color].visible = !!p;

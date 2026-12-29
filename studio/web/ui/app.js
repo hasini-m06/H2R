@@ -12,7 +12,8 @@
 
   const state = { editing: false, draft: null, start: null, ep: null, running: false, speed: 1, acc: 0, logged: 0, batch: null, viewer: null, recorder: null };
 
-  const options = () => ({ ...PRESETS[$('preset').value], instruction: $('instruction').value.trim() || CR.runner.DEFAULT_INSTRUCTION });
+  const options = () => ({ ...PRESETS[$('preset').value], instruction: $('instruction').value.trim() || CR.runner.DEFAULT_INSTRUCTION,
+    includeFourthCube: CR.cubeMode.includeFourthCube });
   const seedValue = () => {
     const n = Number.parseInt($('seed').value, 10);
     return Number.isFinite(n) ? n >>> 0 : 1847;
@@ -32,7 +33,10 @@
     state.ep = CR.runner.createEpisode(seed, opts);
     state.start = [seed, opts];
     setEditing(false);
-    $('m-layout').textContent = opts.layout ? `layout: judge's · seed ${seed}` : `layout: seed ${seed}`;
+    const layoutLabel = opts.layout ? `layout: judge's · seed ${seed}` : `layout: seed ${seed}`;
+    $('m-layout').textContent = opts.includeFourthCube
+      ? `${layoutLabel} · cube-04 + lime bin · simulator positions`
+      : layoutLabel;
     state.running = true;
     state.acc = 0;
     state.logged = 0;
@@ -228,7 +232,7 @@
   }
 
   function showDraft() {
-    const d = state.draft, errors = CR.layout.validate(d);
+    const d = state.draft, errors = CR.layout.validate(d, CR.cubeMode.includeFourthCube);
     d.cubes.forEach(([color, x, z]) => {
       for (const [axis, v] of [['x', x], ['z', z]]) if (document.activeElement !== $(`${axis}-${color}`)) $(`${axis}-${color}`).value = fmt(v);
     });
@@ -239,7 +243,7 @@
 
   function editLayout() {
     if (state.recorder && state.recorder.state === 'recording') state.recorder.stop();
-    state.draft = state.draft || CR.layout.fromWorld(CR.world.makeWorld(seedValue()));
+    state.draft = state.draft || CR.layout.fromWorld(CR.world.makeWorld(seedValue(), { includeFourthCube: CR.cubeMode.includeFourthCube }), CR.cubeMode.includeFourthCube);
     state.start = [seedValue(), state.start[1]];
     state.running = false;
     state.drag = null;
@@ -259,8 +263,9 @@
   }
 
   function bindLayout() {
-    for (const color of CR.world.COLORS) {
+    for (const color of [...CR.world.COLORS, ...CR.world.OPTIONAL_COLORS]) {
       const row = Object.assign(document.createElement('div'), { className: 'row' });
+      if (color === 'lime') { row.dataset.fourthCube = 'true'; row.hidden = !CR.cubeMode.includeFourthCube; }
       row.append(Object.assign(document.createElement('label'), { textContent: color }));
       for (const axis of ['x', 'z']) {
         const input = Object.assign(document.createElement('input'), { id: `${axis}-${color}`, type: 'number', step: '0.005', ariaLabel: `${color} cube ${axis}` });
@@ -272,9 +277,10 @@
       }
       $('layout-cubes').append(row);
     }
-    CR.world.BIN.xs.forEach((x, i) => {
+    [...CR.world.BIN.xs, CR.world.BIN.xs4[3]].forEach((x, i) => {
       const select = Object.assign(document.createElement('select'), { id: `bin-${i}`, ariaLabel: `bin colour at x ${x}` });
-      select.append(...CR.world.COLORS.map((c) => new Option(c)));
+      select.append(...[...CR.world.COLORS, ...CR.world.OPTIONAL_COLORS].map((c) => new Option(c)));
+      if (i === 3) { select.dataset.fourthCube = 'true'; select.hidden = !CR.cubeMode.includeFourthCube; }
       select.onchange = () => {
         state.draft.bins[i] = select.value;
         preview();
@@ -284,7 +290,7 @@
     $('layout-edit').onclick = editLayout;
     // the judge's layout goes to this one episode only: never into options(), which the batch uses
     $('layout-apply').onclick = () => startEpisode(seedValue(), { ...options(), layout: CR.layout.toRunner(state.draft) });
-    $('layout-export').onclick = () => download('judge_layout.json', new Blob([JSON.stringify(CR.layout.toFile(state.draft), null, 1)], { type: 'application/json' }));
+    $('layout-export').onclick = () => download('judge_layout.json', new Blob([JSON.stringify(CR.layout.toFile(state.draft, CR.cubeMode.includeFourthCube), null, 1)], { type: 'application/json' }));
   }
 
   // Visual variation, mirrored as isaac/sim/record_front.py flags.
@@ -337,6 +343,12 @@
   }
 
   function bind() {
+    window.addEventListener('cr-cube-mode-change', () => {
+      state.draft = null;
+      const [seed, previousOptions] = state.start || [seedValue(), options()];
+      startEpisode(seed, { ...previousOptions, includeFourthCube: CR.cubeMode.includeFourthCube });
+      document.querySelectorAll('[data-fourth-cube]').forEach((element) => { element.hidden = !CR.cubeMode.includeFourthCube; });
+    });
     $('bump').onclick = () => disturb((ep) => CR.interact.bumpGrasp(ep));
     $('throwBack').onclick = () => disturb((ep) => CR.interact.throwBack(ep));
     $('move').onclick = () => disturb((ep) => CR.interact.nudgeCube(ep));
@@ -348,6 +360,12 @@
     };
     bindLayout();
     $('run').onclick = () => startEpisode(seedValue());
+    $('new-layout').onclick = () => {
+      const seed = (state.ep?.seed ?? seedValue()) + 1;
+      state.draft = null;
+      $('seed').value = seed;
+      startEpisode(seed, options());
+    };
     $('pause').onclick = () => state.ep && !state.ep.done && (state.running = !state.running);
     $('speed').onchange = (e) => (state.speed = Number(e.target.value));
     $('batch').onclick = runBatch;
