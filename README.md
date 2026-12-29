@@ -27,6 +27,18 @@ H2R's FastAPI service, H2R1 iPhone receiver, RGB/depth vision pipeline, workspac
 
 The original `studio/Start-CodeRed.bat` still launches CODE RED Studio by itself. Use root `codered.bat` for the integrated H2R API + Studio workflow.
 
+## CODE RED Finale: 2D video → 3D G1 motion
+
+`code-red-finale/` turns an RGB video of a person into a 3D motion, retargets it to the Unitree G1, and (optionally) trains a SuperMimic tracking policy on it. It is a separate app from the Studio, with its own tests, and it calls the Studio, Isaac and framework code in this repo by path.
+
+```bash
+cd code-red-finale
+python -m finale.server        # http://127.0.0.1:8765
+python -m pytest               # 42 passed, 1 skipped without local data
+```
+
+Which stages run end to end, and the external installs they need (RGB MoCap, GEM-X, SuperMimic, SMPL-X), are listed in [`code-red-finale/README.md`](code-red-finale/README.md).
+
 ## Integration map
 
 See [CODE RED VORTEX × H2R integration map](docs/CODE_RED_H2R_INTEGRATION_MAP.md) for source-to-destination mapping, preserved CODE RED features, runtime boundaries and remaining device validation.

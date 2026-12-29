@@ -1,0 +1,12 @@
+data/
+jobs/*.run.json
+__pycache__/
+*.pyc
+.venv/
+.env
+
+# Local run data and logs (created at runtime)
+server.log
+MUJOCO_LOG.TXT
+.pytest_cache/
+*.log

@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CODE RED Finale</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark"></span><span class="name">CODE RED</span><span class="tag">Finale</span></div>
+    <div class="status"><span id="server-dot" class="dot"></span><span id="server-text">connecting…</span></div>
+  </header>
+
+  <div class="layout">
+    <!-- Left: upload and clip list -->
+    <aside class="side">
+      <form id="upload-form" class="upload">
+        <label class="drop" id="drop">
+          <input type="file" name="video" accept="video/*" required hidden>
+          <span class="drop-title" id="drop-title">Drop a video here</span>
+          <span class="drop-sub">or click to choose · mp4, mov, mkv, webm</span>
+        </label>
+        <div class="row">
+          <label class="field" title="Leave empty to estimate the size from the video">Height
+            <span class="input-wrap"><input type="number" name="height_m" min="1.0" max="2.5" step="0.01" placeholder="estimate" value=""><em>m</em></span>
+          </label>
+          <button class="btn primary" type="submit">Process</button>
+        </div>
+        <p id="upload-msg" class="hint"></p>
+      </form>
+
+      <div class="section-title">Clips <span id="clip-count" class="count">0</span></div>
+      <div id="clip-list" class="clip-list"></div>
+    </aside>
+
+    <!-- Centre: source video and 3D reconstruction -->
+    <main class="stage">
+      <div id="empty" class="empty">
+        <h2>Upload a video of a person</h2>
+        <p>The app reconstructs their 3D motion, scales it to the height you enter, and runs quality gates before anything goes to the robot.</p>
+      </div>
+
+      <div id="workspace" hidden>
+        <div class="viewers main-row">
+          <figure class="panel">
+            <figcaption>Source</figcaption>
+            <video id="src-video" controls muted playsinline></video>
+          </figure>
+          <figure class="panel">
+            <figcaption>RGB MoCap 3D body on your video <span class="hint">SMPL-X body, ExMR motion</span></figcaption>
+            <video id="rgb-overlay" controls muted playsinline></video>
+          </figure>
+          <figure class="panel" id="body3d-panel">
+            <figcaption>3D body, animated <span class="hint">drag to orbit; the file is a skinned GLB</span></figcaption>
+            <div id="body3d" hidden style="width:100%;aspect-ratio:4/3;position:relative;background:#0e1116"></div>
+            <div class="row" id="body3d-controls" hidden style="gap:8px;align-items:center">
+              <button class="btn" id="body3d-play" type="button">Pause</button>
+              <input id="body3d-scrub" type="range" min="0" max="1" step="0.01" value="0" style="flex:1">
+              <small id="body3d-label" class="hint"></small>
+              <a class="btn" id="body3d-download" href="#" download>Download .glb</a>
+            </div>
+          </figure>
+          <figure class="panel">
+            <figcaption>G1 robot playing the motion <span class="hint">motion playback in MuJoCo, not physics</span></figcaption>
+            <video id="robot-demo" controls muted playsinline></video>
+          </figure>
+        </div>
+          <figure class="panel" id="physics-panel">
+            <figcaption>Physics demo <span class="hint">G1 in MuJoCo physics, policy in control; verdict in the Clip panel</span></figcaption>
+            <video id="physics-demo" controls muted playsinline></video>
+          </figure>
+        </div>
+        <div class="viewers">
+          <figure class="panel">
+            <figcaption>3D body with the person's pixels <span class="hint">SOMA body, textured from this video; grey = not seen by the camera</span></figcaption>
+            <video id="gemx-tex" controls muted playsinline></video>
+          </figure>
+        </div>
+        <div class="viewers gemx">
+          <figure class="panel">
+            <figcaption>3D body on your video <span class="hint">SOMA body mesh, GEM-X</span></figcaption>
+            <video id="gemx-overlay" controls muted playsinline></video>
+          </figure>
+          <figure class="panel">
+            <figcaption>3D body, turning <span class="hint">SOMA body mesh alone</span></figcaption>
+            <video id="gemx-mesh" controls muted playsinline></video>
+          </figure>
+        </div>
+        <div class="viewers">
+          <figure class="panel">
+            <figcaption>RGB MoCap 3D body, turning <span class="hint">SMPL-X body alone</span></figcaption>
+            <video id="rgb-mesh" controls muted playsinline></video>
+          </figure>
+        </div>
+        <pre id="gemx-metrics" class="mono"></pre>
+        <details class="debug">
+          <summary>Debug: joint-only views (stick figure)</summary>
+          <div class="viewers">
+            <figure class="panel">
+              <figcaption>Joints, drag to rotate <span class="hint">10 keypoints, not a body</span></figcaption>
+              <canvas id="skeleton" width="520" height="620"></canvas>
+            </figure>
+            <figure class="panel">
+              <figcaption>Joints video <span class="hint">stick figure</span></figcaption>
+              <video id="render-skel" controls muted playsinline></video>
+            </figure>
+          </div>
+          <div class="viewers">
+            <figure class="panel">
+              <figcaption>Check <span class="hint">source · 2D detections · 3D</span></figcaption>
+              <video id="render-check" controls muted playsinline></video>
+            </figure>
+          </div>
+        </details>
+        <div class="transport">
+          <button class="btn" id="play">Play</button>
+          <input type="range" id="frame" min="0" value="0">
+          <span id="frame-label" class="mono"></span>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right: pipeline, scale, gates -->
+    <aside class="inspector" id="inspector" hidden>
+      <div class="section-title">Clip</div>
+      <div class="kv"><span>File</span><b id="i-name">—</b></div>
+      <div class="kv"><span>Run</span><button class="btn" id="rerun" type="button">Run again</button></div>
+      <div class="kv"><span>Track</span><span class="row" style="gap:6px;align-items:center">
+        <input id="iters" type="number" min="1" step="100" value="1001" title="iterations; must be k x 100 + 1" style="width:6em">
+        <button class="btn" id="train" type="button">Train</button>
+        <button class="btn" id="stop" type="button" hidden>Stop</button></span></div>
+      <div class="kv"><span>Training</span><b id="i-train">—</b></div>
+      <div class="kv"><span>Height entered</span><b id="i-height">—</b></div>
+      <div class="kv"><span>Height estimated</span><b id="i-est">—</b></div>
+      <div class="kv"><span>Scale applied</span><b id="i-scale">—</b></div>
+      <div class="kv"><span>Backend</span><b id="i-backend">—</b></div>
+
+      <div class="section-title">Pipeline</div>
+      <ol id="stages" class="stages"></ol>
+
+      <div class="section-title">Quality gates</div>
+      <div id="gates" class="gates"></div>
+      <p id="notes" class="hint"></p>
+    </aside>
+  </div>
+
+  <footer class="foot">Local only · 127.0.0.1:8765</footer>
+  <script type="importmap">
+  { "imports": { "three": "/static/vendor/three/three.module.js", "three/addons/": "/static/vendor/three/jsm/" } }
+  </script>
+  <script type="module" src="/static/viewer3d.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
