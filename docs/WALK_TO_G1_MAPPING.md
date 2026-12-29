@@ -9,7 +9,7 @@ Sources are the CODE RED Finale pipeline (`2d-to-3d-pipeline/`) and its data. No
 |---|---|---|
 | Human keypoints → G1 links (IK v1) | Built, pose only, root fixed | `2d-to-3d-pipeline/finale/retarget/g1_ik.py` (10 keypoints, 29 body joints) |
 | SOMA motion → G1 joints (NVIDIA SOMA Retargeter, Newton IK) | Ran on the walk clip; exports a G1 CSV | `code-red-finale/data/gemx/retarget_out/walk_soma.csv`, `retarget.log` |
-| Retarget quality over clips | 23 of 29 retarget reports pass; median per-frame error 2.3 cm on passing clips | `data/clips/*/retarget/report.json` |
+| Retarget quality over clips | 23 of 29 retarget reports pass; median per-frame error 2.3 cm on passing clips; 6 fail | `data/clips/*/retarget/report.json` |
 | Root (walking) trajectory on the G1 | Exported but not validated, not balanced, not foot-contact checked | CSV root columns; no gait/contact check in repo |
 | Physics walk on the G1 (balance, foot contact) | **Not built.** Needs the organisers' validated controller | `studio/web/core/humanoid-control.js` slot is empty |
 | Simulator page for a walk | **Not built** (the Studio page only has a body slide) | `studio/web/humanoid.html` |
@@ -72,7 +72,7 @@ Scope of v1: the root stays fixed; hands are not solved. Accuracy on synthetic p
 1. **Balance and foot contact.** Nothing keeps the feet on the floor or the robot upright. The root trajectory is not checked against support.
 2. **A validated controller.** The organisers' G1 standing/locomotion controller is the only accepted way to drive a walk. It is not in the repo or on disk (see the earlier audit).
 3. **Amplitude check.** The walk's hip and knee range is small (≈8–14°). Before any demo, compare with the human source and decide if the gait is right.
-4. **Failing clips.** Six retarget reports fail. One has a 7 m median error; those clips must not be used.
+4. **Failing clips.** Six reports fail: two are catastrophic (median error 7.2 and 7.3 m, every frame unreached); two fail at 3.2 cm with 23% of frames unreached; one fails at 2.2 cm with 18% unreached; one is a different report format (SOMA gate) with no error field. None of them may be used.
 5. **Simulator playback.** The Studio humanoid page can show joint angles (kinematic playback) but has no walk to play yet.
 
 ## 7. Plan
